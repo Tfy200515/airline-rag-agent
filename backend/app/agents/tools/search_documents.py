@@ -4,6 +4,7 @@ import logging
 
 from langchain_core.tools import tool
 
+from app.agents.context import get_current_user_id
 from app.db.session import get_db_context
 from app.repositories import document_chunk as chunk_repo
 from app.services import embedding as embedding_service
@@ -22,10 +23,20 @@ async def search_documents(query: str) -> dict[str, object]:
     Args:
         query: The question or keywords to search for.
     """
+    user_id = get_current_user_id()
+    if user_id is None:
+        logger.warning("search_documents called without user context; refusing to search")
+        return {"results": [], "message": "No user context; document search skipped."}
+
     try:
         query_embedding = await embedding_service.embed_query(query)
         async with get_db_context() as db:
-            results = await chunk_repo.search_similar(db, query_embedding=query_embedding, top_k=5)
+            results = await chunk_repo.search_similar(
+                db,
+                query_embedding=query_embedding,
+                user_id=user_id,
+                top_k=5,
+            )
     except Exception as e:  # noqa: BLE001 - tool must not crash the agent loop
         logger.warning("search_documents failed: %s", e)
         return {"results": [], "message": f"Search failed: {e}"}

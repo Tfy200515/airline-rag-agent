@@ -35,11 +35,13 @@ async def search_similar(
     db: AsyncSession,
     *,
     query_embedding: list[float],
+    user_id: UUID,
     top_k: int = 5,
 ) -> list[dict[str, object]]:
-    """Return top-k chunks ordered by cosine distance.
+    """Return top-k chunks ordered by cosine distance, scoped to one user.
 
     Uses pgvector cosine operator ``<->`` (smaller = more similar).
+    Only chunks whose owning ``chat_files.user_id`` matches are returned.
     """
     vector_str = "[" + ",".join(str(x) for x in query_embedding) + "]"
 
@@ -49,11 +51,16 @@ async def search_similar(
             SELECT dc.content, cf.filename,
                    dc.embedding <-> CAST(:embedding AS vector) AS distance
             FROM document_chunks dc
-            LEFT JOIN chat_files cf ON cf.id = dc.file_id
+            JOIN chat_files cf ON cf.id = dc.file_id
+            WHERE cf.user_id = CAST(:user_id AS uuid)
             ORDER BY dc.embedding <-> CAST(:embedding AS vector)
             LIMIT :top_k
             """
-        ).bindparams(embedding=vector_str, top_k=top_k)
+        ).bindparams(
+            embedding=vector_str,
+            user_id=str(user_id),
+            top_k=top_k,
+        )
     )
     return [
         {"content": row.content, "filename": row.filename, "distance": float(row.distance)}

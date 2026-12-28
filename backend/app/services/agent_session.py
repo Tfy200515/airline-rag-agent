@@ -212,7 +212,10 @@ class AgentSession:
         await send_event(self.websocket, "model_request_start", {})
 
         async for stream_mode, data in assistant.stream(
-            user_message, history=self.conversation_history, context=self.context
+                user_message,
+                history=self.conversation_history,
+                context=self.context,
+                thread_id=self.current_conversation_id or "default",
         ):
             if stream_mode == "messages":
                 chunk, _metadata = data

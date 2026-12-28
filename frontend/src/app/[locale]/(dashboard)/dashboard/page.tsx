@@ -18,6 +18,7 @@ import { StatCard } from "@/components/dashboard/stat-card";
 import { Button } from "@/components/ui";
 import { useAuth } from "@/hooks";
 import { apiClient } from "@/lib/api-client";
+import { listFiles } from "@/lib/file-api";
 import { ROUTES } from "@/lib/constants";
 import { cn, isAppAdmin } from "@/lib/utils";
 import type { HealthResponse } from "@/types";
@@ -49,7 +50,19 @@ export default function DashboardPage() {
       return d.total ?? d.items?.length ?? 0;
     },
   });
-  const rag = { data: { collections: 0, vectors: 0 }, isLoading: false };
+  const knowledge = useQuery({
+    queryKey: ["knowledge", "stats"],
+    queryFn: async () => {
+      const files = await listFiles();
+      return {
+        collections: files.length,
+        vectors: files.reduce((sum, f) => sum + (f.chunk_count ?? 0), 0),
+      };
+    },
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const rag = { data: knowledge.data, isLoading: knowledge.isLoading };
 
   const firstName = user?.full_name?.split(" ")[0] || user?.email?.split("@")[0];
   const healthy = !health.isError;
@@ -111,7 +124,7 @@ export default function DashboardPage() {
           icon={Database}
           footer={
             rag.data
-              ? `${rag.data.collections} collection${rag.data.collections === 1 ? "" : "s"} indexed`
+              ? `${rag.data.collections} document${rag.data.collections === 1 ? "" : "s"} indexed`
               : "indexed vectors"
           }
           loading={rag.isLoading}

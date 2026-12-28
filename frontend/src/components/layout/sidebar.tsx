@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { cn, isAppAdmin } from "@/lib/utils";
 import { APP_NAME, ROUTES } from "@/lib/constants";
 import {
+  Database,
   LayoutDashboard,
   MessageSquare,
   UserCircle,
@@ -17,6 +18,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetClose } from "@/comp
 const navigation = [
   { nameKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
   { nameKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },
+  { nameKey: "knowledge", href: ROUTES.RAG, icon: Database },
   { nameKey: "profile", href: ROUTES.PROFILE, icon: UserCircle },
 ];
 

@@ -32,6 +32,24 @@ async def get_many(db: AsyncSession, file_ids: Iterable[UUID]) -> list[ChatFile]
     return list(result.scalars().all())
 
 
+async def list_by_user(db: AsyncSession, user_id: UUID) -> list[ChatFile]:
+    """List a user's chat files, newest first."""
+    result = await db.execute(
+        select(ChatFile).where(ChatFile.user_id == user_id).order_by(ChatFile.created_at.desc())
+    )
+    return list(result.scalars().all())
+
+
+async def delete_file(db: AsyncSession, chat_file: ChatFile) -> None:
+    """Delete a chat file row.
+
+    ``document_chunks`` rows cascade at the database level
+    (``ON DELETE CASCADE`` on ``document_chunks.file_id``).
+    """
+    await db.delete(chat_file)
+    await db.flush()
+
+
 async def link_to_message(db: AsyncSession, *, message_id: UUID, file_ids: Iterable[UUID]) -> None:
     """Link multiple chat files to a message by setting message_id on each."""
     ids = list(file_ids)

@@ -3,14 +3,36 @@
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 
 from app.api.deps import CurrentUser, FileUploadSvc
 from app.core.exceptions import NotFoundError
-from app.schemas.file import FileInfo, FileUploadResponse
+from app.schemas.file import FileInfo, FileListItem, FileUploadResponse
 
 router = APIRouter(prefix="/files", tags=["files"])
+
+
+@router.get("", response_model=list[FileListItem])
+async def list_files(
+    file_upload_svc: FileUploadSvc,
+    current_user: CurrentUser,
+) -> Any:
+    """List the current user's uploaded files with chunk counts."""
+    items = await file_upload_svc.list_user_files(current_user.id)
+    return [
+        FileListItem(
+            id=chat_file.id,
+            filename=chat_file.filename,
+            mime_type=chat_file.mime_type,
+            size=chat_file.size,
+            file_type=chat_file.file_type,
+            created_at=chat_file.created_at,
+            user_id=chat_file.user_id,
+            chunk_count=chunk_count,
+        )
+        for chat_file, chunk_count in items
+    ]
 
 
 @router.post("/upload", response_model=FileUploadResponse, status_code=status.HTTP_201_CREATED)
@@ -34,6 +56,20 @@ async def upload_file(
         size=chat_file.size,
         file_type=chat_file.file_type,
     )
+
+
+@router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_file(
+    file_id: UUID,
+    file_upload_svc: FileUploadSvc,
+    current_user: CurrentUser,
+) -> Response:
+    """Delete one of the current user's files, its chunks, and its stored bytes."""
+    try:
+        await file_upload_svc.delete_user_file(file_id, current_user.id)
+    except NotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found") from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{file_id}", response_model=None)
@@ -61,15 +97,8 @@ async def download_file(
     if not file_path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
 
-    # FastAPI's ``FileResponse(filename=...)`` always uses ``attachment`` —
-    # build the header manually so we can switch to ``inline`` for previews.
     mode = "attachment" if disposition == "attachment" else "inline"
     safe_name = chat_file.filename.replace('"', "")
-    # The chat file-preview panel embeds this URL in an iframe (PDFs, HTML,
-    # etc). Default ``X-Frame-Options: DENY`` from SecurityHeadersMiddleware
-    # would break that, so opt this endpoint down to SAMEORIGIN. The CSP
-    # ``frame-ancestors 'self'`` is the modern equivalent — browsers honor
-    # whichever they recognize.
     headers = {
         "Content-Disposition": f'{mode}; filename="{safe_name}"',
         "X-Frame-Options": "SAMEORIGIN",

@@ -21,3 +21,9 @@ class FileInfo(FileUploadResponse):
 
     created_at: datetime
     user_id: UUID
+
+
+class FileListItem(FileInfo):
+    """File metadata plus how many vectors it contributed to the knowledge base."""
+
+    chunk_count: int

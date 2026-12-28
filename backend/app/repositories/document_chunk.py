@@ -1,11 +1,11 @@
 """Document chunk repository: write and vector similarity search."""
 
-from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models.chat_file import ChatFile
 from app.db.models.document_chunk import DocumentChunk
 
 
@@ -29,6 +29,17 @@ async def create_many(
             )
         )
     await db.flush()
+
+
+async def count_by_user_files(db: AsyncSession, user_id: UUID) -> dict[UUID, int]:
+    """Map ``file_id`` -> chunk count for every file the user owns."""
+    rows = await db.execute(
+        select(DocumentChunk.file_id, func.count(DocumentChunk.id))
+        .join(ChatFile, ChatFile.id == DocumentChunk.file_id)
+        .where(ChatFile.user_id == user_id)
+        .group_by(DocumentChunk.file_id)
+    )
+    return {file_id: int(count) for file_id, count in rows.all()}
 
 
 async def search_similar(

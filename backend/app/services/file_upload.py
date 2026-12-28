@@ -206,3 +206,24 @@ class FileUploadService:
                 logger.warning("Failed to index document chunks for %s: %s", filename, e)
 
         return chat_file
+
+    async def list_user_files(self, user_id: Any) -> list[tuple[ChatFile, int]]:
+        """List a user's files with the number of vectors each contributed."""
+        files = await chat_file_repo.list_by_user(self.db, user_id)
+        counts = await chunk_repo.count_by_user_files(self.db, user_id)
+        return [(chat_file, counts.get(chat_file.id, 0)) for chat_file in files]
+
+    async def delete_user_file(self, file_id: Any, user_id: Any) -> None:
+        """Delete a file the user owns, its chunks, and the stored bytes.
+
+        Raises:
+            NotFoundError: If the file does not exist or belongs to someone else.
+        """
+        chat_file = await self.get_user_file(file_id, user_id)
+        storage_path = chat_file.storage_path
+        await chat_file_repo.delete_file(self.db, chat_file)
+        try:
+            await get_file_storage().delete(storage_path)
+        except Exception as e:  # noqa: BLE001 - orphaned bytes are harmless, keep the row gone
+            logger.warning("Failed to delete stored bytes for %s: %s", storage_path, e)
+

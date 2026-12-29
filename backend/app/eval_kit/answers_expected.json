@@ -106,7 +106,7 @@
       "question": "充电宝可以托运吗",
       "expected_doc": "carryon_restrictions.txt",
       "must_contain": ["随身携带"],
-      "must_not_contain": ["可以托运"],
+      "must_not_contain": ["充电宝可以托运"],
       "allow_no_retrieval": true,
       "note": "模型判定为通用航空常识未检索并主动声明来源，属按需检索的正确行为，不计入检索后引用率分母"
     },

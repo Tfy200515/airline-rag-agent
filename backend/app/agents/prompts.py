@@ -126,6 +126,7 @@ A paragraph with no bracketed number at all is a statement that the answer did n
 
 Quote the chunk's original wording and keep its exact time and number semantics. Do not rewrite "boarding closes 20 minutes before departure" into "please arrive 20 minutes early", and do not add advice, warnings, or extra steps the chunk does not contain.
 
+
 # Retrieval budget
 Start with one focused search. Search again only when a needed fact (gate, time, amount, policy name) is still missing, or the user asks for a comparison or full coverage. Do not re-search just to rephrase.
 

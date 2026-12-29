@@ -204,6 +204,9 @@ class AgentSession:
         # AIMessageChunks via `+` crashes on scalar additional_kwargs like the
         # OpenAI Responses API's float ``created_at``.
         self._last_usage_metadata = None
+        # 文本先缓冲、过完守卫再推：text_delta 一旦发出就收不回来。
+        self._suppress_text_delta = True
+        state_messages: list[Any] = []
         # Per-turn flag: did we already stream reasoning from token chunks?
         # If not, _stream_update_event falls back to the final message's
         # reasoning so thinking is shown for providers that don't stream it.
@@ -227,13 +230,42 @@ class AgentSession:
                             else add_usage(self._last_usage_metadata, chunk.usage_metadata)
                         )
                     final_output += await self._stream_message_chunk(chunk)
+            elif stream_mode == "values":
+                if isinstance(data, dict) and data.get("messages"):
+                    state_messages = data["messages"]
             elif stream_mode == "updates":
                 await self._stream_update_event(
                     data, seen_tool_call_ids, pending, collected_tool_calls
                 )
 
+        self._suppress_text_delta = False
+
+        # 定稿过一遍与评测同一套守卫，再把结果推给前端。
+        if final_output and not state_messages:
+            logger.warning("stream guard: values stream produced no messages")
+        try:
+            guarded = await assistant.guard_output(
+                final_output, state_messages, user_message, self.context
+            )
+        except Exception:
+            logger.exception("Post-stream guard failed; falling back to raw output")
+            guarded = final_output
+        if guarded != final_output:
+            logger.warning(
+                "stream guard rewrote answer: %d -> %d chars",
+                len(final_output),
+                len(guarded),
+            )
+        final_output = guarded
+        await self._emit_text(final_output)
         await send_event(self.websocket, "final_result", {"output": final_output})
         return final_output
+
+    async def _emit_text(self, text: str, size: int = 24) -> None:
+        """校验后的定稿按小块推给前端，前端仍按增量渲染。"""
+        for i in range(0, len(text), size):
+            await send_event(self.websocket, "text_delta", {"content": text[i:i + size]})
+            await asyncio.sleep(0)
 
     @staticmethod
     def _extract_reasoning(message: Any) -> str:
@@ -284,7 +316,8 @@ class AgentSession:
                     elif isinstance(block, dict) and block.get("type") == "text":
                         text_content += block.get("text", "")
             if text_content:
-                await send_event(self.websocket, "text_delta", {"content": text_content})
+                if not getattr(self, "_suppress_text_delta", False):
+                    await send_event(self.websocket, "text_delta", {"content": text_content})
 
         reasoning_content = self._extract_reasoning(chunk)
         if reasoning_content:

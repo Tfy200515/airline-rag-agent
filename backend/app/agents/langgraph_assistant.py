@@ -229,11 +229,28 @@ class LangGraphAssistant:
                 if hasattr(message, "tool_calls") and message.tool_calls:
                     tool_events.extend(message.tool_calls)
 
-        # 代码级引用守卫：提示词要求每句事实带 [n]，模型会漏且漏的位置每跑一次
-        # 都不一样。这里直接从 tool message 里把检索到的 chunk 读回来，给裸奔的
-        # 事实句补上最匹配那一段的编号，不再依赖模型自觉。
+        # 代码级引用守卫 + 接地兜底：判定与 stream() 共用 guard_output()，
+        # 避免评测链路和生产链路各走一套口径。
+        output = await self.guard_output(output, all_messages, user_input, agent_context)
+
+        logger.info("Agent run complete. Output length: %d chars", len(output))
+
+        return output, tool_events, agent_context
+
+    async def guard_output(
+        self,
+        output: str,
+        all_messages: list[Any],
+        user_input: str,
+        agent_context: AgentContext | None = None,
+    ) -> str:
+        """引用补标 + 无据拒答。run() 与 stream() 共用，两套链路同一口径。"""
+        if not (output or "").strip():
+            return output
+
         from app.agents.citation_guard import guard_answer
 
+        guard_meta: dict[str, Any] = {}
         output, guard_meta = guard_answer(output, all_messages)
         if not guard_meta["chunks"]:
             from app.agents.grounding import enforce_grounding
@@ -241,7 +258,7 @@ class LangGraphAssistant:
             output, guard_meta = await enforce_grounding(
                 output=output,
                 user_input=user_input,
-                agent_context=agent_context,
+                agent_context=agent_context if agent_context is not None else {},
                 model=self._model,
                 system_prompt=self.system_prompt,
                 meta=guard_meta,
@@ -255,10 +272,7 @@ class LangGraphAssistant:
             len(guard_meta.get("unsupported") or []),
             guard_meta.get("refused", False),
         )
-
-        logger.info("Agent run complete. Output length: %d chars", len(output))
-
-        return output, tool_events, agent_context
+        return output
 
     async def stream(
         self,
@@ -285,7 +299,7 @@ class LangGraphAssistant:
             async for stream_mode, data in self.graph.astream(
                 {"messages": messages},
                 config=config,
-                stream_mode=["messages", "updates"],
+                stream_mode=["messages", "updates", "values"],
             ):
                 yield stream_mode, data
         finally:

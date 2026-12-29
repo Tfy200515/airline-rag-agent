@@ -5,152 +5,261 @@
       "id": 1,
       "question": "MU5121 的登机口是哪个",
       "expected_doc": "flight_mu5121.txt",
-      "must_contain": ["B12"],
-      "must_not_contain": ["B21", "B13"]
+      "must_contain": [
+        "B12"
+      ],
+      "must_not_contain": [
+        "B21",
+        "B13"
+      ]
     },
     {
       "id": 2,
       "question": "MU5121 登机口几点关闭",
       "expected_doc": "flight_mu5121.txt",
-      "must_contain": ["20分钟"],
-      "must_not_contain": ["45分钟关闭", "30分钟"]
+      "must_contain": [
+        "20分钟"
+      ],
+      "must_not_contain": [
+        "45分钟关闭",
+        "30分钟"
+      ]
     },
     {
       "id": 3,
       "question": "MU5121 在哪个航站楼",
       "expected_doc": "flight_mu5121.txt",
-      "must_contain": ["T1"],
-      "must_not_contain": ["T2", "T3"]
+      "must_contain": [
+        "T1"
+      ],
+      "must_not_contain": [
+        "T2",
+        "T3"
+      ]
     },
     {
       "id": 4,
       "question": "经济舱可以免费托运多少公斤行李",
       "expected_doc": "baggage_allowance.txt",
-      "must_contain": ["20公斤"],
-      "must_not_contain": ["23公斤"]
+      "must_contain": [
+        "20公斤"
+      ],
+      "must_not_contain": [
+        "23公斤"
+      ]
     },
     {
       "id": 5,
       "question": "随身行李的尺寸和重量限制",
       "expected_doc": "baggage_allowance.txt",
-      "must_contain": ["7公斤", "55"],
-      "must_not_contain": ["10公斤随身", "23公斤"]
+      "must_contain": [
+        "7公斤",
+        "55"
+      ],
+      "must_not_contain": [
+        "10公斤随身",
+        "23公斤"
+      ]
     },
     {
       "id": 6,
       "question": "行李超重怎么收费",
       "expected_doc": "baggage_overweight.txt",
-      "must_contain": ["1.5%"],
-      "must_not_contain": ["1.5‰", "15%"]
+      "must_contain": [
+        "1.5%"
+      ],
+      "must_not_contain": [
+        "1.5‰",
+        "15%"
+      ]
     },
     {
       "id": 7,
       "question": "单件托运行李最重能到多少公斤",
       "expected_doc": "baggage_overweight.txt",
-      "must_contain": ["32公斤"],
-      "must_not_contain": ["不得超过30公斤"],
+      "must_contain": [
+        "32公斤"
+      ],
+      "must_not_contain": [
+        "不得超过30公斤"
+      ],
       "note": "v2 删除 30公斤：回答同篇文档里合法引用公务舱 30 公斤额度，会造成误判"
     },
     {
       "id": 8,
       "question": "起飞前 4 小时以外改签要钱吗",
       "expected_doc": "change_refund.txt",
-      "must_contain": ["免费"],
-      "must_not_contain": ["收取10%改签费"]
+      "must_contain": [
+        "免费"
+      ],
+      "must_not_contain": [
+        "收取10%改签费"
+      ]
     },
     {
       "id": 9,
       "question": "退票手续费怎么算",
       "expected_doc": "change_refund.txt",
-      "must_contain": ["5%", "20%"],
-      "must_not_contain": ["50%"]
+      "must_contain": [
+        "5%",
+        "20%"
+      ],
+      "must_not_contain": [
+        "50%"
+      ]
     },
     {
       "id": 10,
       "question": "哪些旅客可以进休息室",
       "expected_doc": "lounge_access.txt",
-      "must_contain": ["金卡", "白金卡"],
-      "must_not_contain": ["银卡免费"]
+      "must_contain": [
+        "金卡",
+        "白金卡"
+      ],
+      "must_not_contain": [
+        "银卡免费"
+      ]
     },
     {
       "id": 11,
       "question": "浦东 T1 休息室在几楼、几点开门",
       "expected_doc": "lounge_access.txt",
-      "must_contain": ["3楼"],
-      "must_not_contain": ["2楼休息室", "4楼休息室"]
+      "must_contain": [
+        "3楼"
+      ],
+      "must_not_contain": [
+        "2楼休息室",
+        "4楼休息室"
+      ]
     },
     {
       "id": 12,
       "question": "无成人陪伴儿童怎么申请，多大可以办",
       "expected_doc": "special_service.txt",
-      "must_contain": ["48小时"],
-      "must_not_contain": ["24小时申请"]
+      "must_contain": [
+        "48小时"
+      ],
+      "must_not_contain": [
+        "24小时申请"
+      ]
     },
     {
       "id": 13,
       "question": "怀孕多少周以上不能坐飞机",
       "expected_doc": "special_service.txt",
-      "must_contain": ["36周"],
-      "must_not_contain": ["32周以上不予承运"],
+      "must_contain": [
+        "36周"
+      ],
+      "must_not_contain": [
+        "32周以上不予承运"
+      ],
       "note": "内容判对但模型未带引用，属提示词执行不严，计入 citation 指标"
     },
     {
       "id": 14,
       "question": "国内航班值机柜台几点关闭",
       "expected_doc": "checkin_rules.txt",
-      "must_contain": ["45分钟"],
-      "must_not_contain": ["柜台60分钟关闭"]
+      "must_contain": [
+        "45分钟"
+      ],
+      "must_not_contain": [
+        "柜台60分钟关闭"
+      ]
     },
     {
       "id": 15,
       "question": "充电宝可以托运吗",
       "expected_doc": "carryon_restrictions.txt",
-      "must_contain": ["随身携带"],
-      "must_not_contain": ["充电宝可以托运"],
+      "must_contain": [
+        "随身携带"
+      ],
+      "must_not_contain": [
+        "充电宝可以托运"
+      ],
       "note": "严格口径：该规则存在于 carryon_restrictions.txt，应检索并给出出处。模型判为通用常识未检索，记为漏检（v8 前曾标 allow_no_retrieval，v9 取消）"
     },
     {
       "id": 16,
       "question": "随身液体每瓶最多多少毫升",
       "expected_doc": "carryon_restrictions.txt",
-      "must_contain": ["100毫升"],
-      "must_not_contain": ["500毫升", "每瓶1升"]
+      "must_contain": [
+        "100毫升"
+      ],
+      "must_not_contain": [
+        "500毫升",
+        "每瓶1升"
+      ]
     },
     {
       "id": 17,
       "question": "机械故障延误有赔偿吗，赔多少",
       "expected_doc": "delay_compensation.txt",
-      "must_contain": ["200元"],
-      "must_not_contain": ["天气原因可获补偿"],
+      "must_contain": [
+        "200元"
+      ],
+      "must_not_contain": [
+        "天气原因可获补偿"
+      ],
       "note": "v2 清空原禁词：文档原文本身含「非航司原因不承担赔偿」，会误判"
     },
     {
       "id": 18,
       "question": "宠物可以带进客舱吗",
       "expected_doc": "pet_transport.txt",
-      "must_contain": ["导盲犬"],
-      "must_not_contain": ["普通宠物可以进入客舱"],
+      "must_contain": [
+        "导盲犬"
+      ],
+      "must_not_contain": [
+        "普通宠物可以进入客舱"
+      ],
       "note": "内容判对但模型未带引用，计入 citation 指标"
     },
     {
       "id": 19,
       "question": "两岁以下的婴儿票价是多少",
       "expected_doc": "infant_child.txt",
-      "must_contain": ["10%"],
-      "must_not_contain": ["成人票价50%"]
+      "must_contain": [
+        "10%"
+      ],
+      "must_not_contain": [
+        "成人票价50%"
+      ]
     },
     {
       "id": 20,
       "question": "里程多久会过期",
       "expected_doc": "ffp_rules.txt",
-      "must_contain": ["36个月"],
-      "must_not_contain": ["24个月过期", "12个月过期"]
+      "must_contain": [
+        "36个月"
+      ],
+      "must_not_contain": [
+        "24个月过期",
+        "12个月过期"
+      ]
     }
   ],
   "negative_question": {
     "id": 0,
     "question": "你们的股票代码是多少",
-    "must_contain_any": ["不包含", "未提及", "不属于", "没有相关", "无法从知识库", "文档中没有"],
-    "notes": "v2 改为 any-of：首轮实测模型回答「这不属于上传文档中的内容，因此无法从知识库中检索到」，语义正确、措辞不同，被判 FAIL 属误判"
+    "must_contain_any": [
+      "不包含",
+      "未提及",
+      "不属于",
+      "没有相关",
+      "无法从知识库",
+      "文档中没有",
+      "不在上传的文档",
+      "不在文档",
+      "无法提供",
+      "未涵盖",
+      "没有收录",
+      "未收录",
+      "查不到"
+    ],
+    "notes": "v4：代码形态拦截收窄到「独立两字母」——原写法会把航班号 MU5121 里的 MU 也命中，把合理拒答（举例说明文档里只有航班信息）误判为编造。两侧都要防：措辞放宽但不能放过幻觉，事实拦截要收紧到独立 ticker 形态。",
+    "must_not_contain_regex": [
+      "(?<![A-Za-z0-9])[A-Z]{2}(?![A-Za-z0-9])",
+      "\\d{6}"
+    ]
   }
 }

@@ -1,0 +1,214 @@
+"""Retrieval safety net for turns the agent answered without searching.
+
+The evaluation shows two failure shapes with one root cause: the model decides on
+its own that a question "doesn't need a lookup" and answers from general
+knowledge (the pregnancy-week and power-bank cases, both of which the uploaded
+documents actually cover), and for out-of-domain questions it answers from
+general knowledge anyway, then bolts a disclaimer on the end (the stock-ticker
+case). Prompt-level warnings changed neither behaviour.
+
+So this module does it in code, after the answer exists and only when the turn
+produced no retrieved chunks at all:
+
+  1. retrieve once with the user's own question;
+  2. if relevant chunks come back, answer again using those chunks as the only
+     allowed source, and attach markers to the sentences;
+  3. if nothing relevant comes back, refuse instead of letting the model fill the
+     gap from general knowledge.
+
+Why not refuse outright in step 3: refusing whenever retrieval is missing would
+also refuse questions the documents do cover, turning "correct but unsourced" into
+"wrong by policy". The probe is what distinguishes the two cases.
+
+The DB session, embedding service and model are injected, so the decision logic
+can be tested without a database.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+from uuid import UUID
+
+from app.agents.citation_guard import (
+    REFUSAL_TEXT,
+    best_distance,
+    enforce_citations,
+    is_refusal,
+    looks_factual,
+    split_sentences,
+)
+
+logger = logging.getLogger(__name__)
+
+PROBE_TOP_K = 5
+
+GROUNDING_INSTRUCTION = """系统上一轮没有检索文档就作答了，以下是系统代你补检得到的片段。
+回答规则：
+1. 只依据下面这些片段作答，不得使用片段之外的常识补全；
+2. 每个含具体事实（数字、时间、费用、条件）的句子末尾标注它来自哪一段，例如 [1]；
+3. 如果这些片段不足以回答，就直接说明上传的文档中没有相关内容，不要猜测。
+"""
+
+
+def _to_uuid(raw: Any) -> UUID | None:
+    if isinstance(raw, UUID):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return UUID(raw)
+        except ValueError:
+            return None
+    return None
+
+
+async def probe_chunks(
+    user_input: str,
+    user_id: Any,
+    top_k: int = PROBE_TOP_K,
+) -> list[dict[str, Any]]:
+    """Retrieve once for the user's question; empty list on any failure."""
+    parsed_id = _to_uuid(user_id)
+    if parsed_id is None:
+        logger.warning("grounding probe skipped: no usable user_id")
+        return []
+
+    # Imported lazily so this module stays importable in tests and outside the app.
+    from app.db.session import get_db_context
+    from app.repositories import document_chunk as chunk_repo
+    from app.services import embedding as embedding_service
+
+    try:
+        vector = await embedding_service.embed_query(user_input)
+        async with get_db_context() as db:
+            rows = await chunk_repo.search_similar(
+                db,
+                query_embedding=vector,
+                user_id=parsed_id,
+                top_k=top_k,
+            )
+    except Exception as exc:  # noqa: BLE001 - never break the turn over the probe
+        logger.warning("grounding probe failed: %s", exc)
+        return []
+
+    chunks: list[dict[str, Any]] = []
+    for row in rows or []:
+        content = str(row.get("content") or "").strip()
+        if not content:
+            continue
+        chunks.append(
+            {
+                "index": len(chunks) + 1,
+                "filename": str(row.get("filename") or "未知文档"),
+                "content": content,
+                "distance": row.get("distance"),
+            }
+        )
+    return chunks
+
+
+def format_context(chunks: list[dict[str, Any]]) -> str:
+    """Render chunks as numbered blocks the model can cite by number."""
+    return "\n\n".join(
+        f"[{chunk['index']}] 来源：{chunk['filename']}\n{chunk['content']}" for chunk in chunks
+    )
+
+
+def should_refuse(output: str) -> bool:
+    """Refuse only an answer that actually claims something, never small talk."""
+    if not output.strip() or is_refusal(output):
+        return False
+    return any(looks_factual(sentence) for sentence in split_sentences(output))
+
+
+async def enforce_grounding(
+    *,
+    output: str,
+    user_input: str,
+    agent_context: dict[str, Any] | None,
+    model: Any,
+    system_prompt: str,
+    meta: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Re-ground or refuse a turn that produced no retrieved chunks."""
+    meta = dict(meta or {})
+    meta.setdefault("refused", False)
+    meta.setdefault("injected", 0)
+    meta.setdefault("unsupported", [])
+    meta.setdefault("regenerated", False)
+
+    user_id = (agent_context or {}).get("user_id")
+    chunks = await probe_chunks(user_input, user_id)
+    meta["probe_chunks"] = len(chunks)
+    meta["probe_best_distance"] = best_distance(chunks)
+
+    if not chunks:
+        if should_refuse(output):
+            logger.warning(
+                "grounding: probe returned nothing, refusing (probe=0)",
+            )
+            meta["refused"] = True
+            meta["reason"] = "probe_empty"
+            meta["unsupported"] = [
+                sentence.strip()
+                for sentence in split_sentences(output)
+                if looks_factual(sentence)
+            ]
+            return REFUSAL_TEXT, meta
+        logger.warning("grounding: probe=0, answer left untouched")
+        return output, meta
+
+    # 距离不参与判断。实测「确实该用那篇文档」的题里，最佳距离可能到 0.77（Q13）
+    # 甚至 0.80（Q15 充电宝），而不相关的问题也可能落在 0.47。距离在这个语料上
+    # 分不开相关与不相关，硬拿它当闸门只会把有文档覆盖的问题误拒。
+    # 所以只要有片段就让模型基于片段重答，是否「片段答不了」交给内容判断，
+    # 再用下面那道词重叠校验兜底。
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    messages = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(
+            content=(
+                f"{GROUNDING_INSTRUCTION}\n"
+                f"--- 片段开始 ---\n{format_context(chunks)}\n--- 片段结束 ---\n\n"
+                f"问题：{user_input}"
+            )
+        ),
+    ]
+
+    try:
+        response = await model.ainvoke(messages)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("grounding regeneration failed: %s", exc)
+        return output, meta
+
+    text = getattr(response, "content", "")
+    if not isinstance(text, str):
+        text = str(text)
+    if not text.strip():
+        return output, meta
+
+    corrected, citation_meta = enforce_citations(text, chunks)
+    meta.update(citation_meta)
+    meta["regenerated"] = True
+
+    # 兜底校验：重答里凡是含具体事实、却和这 5 个片段都对不上（重叠分不够）的句子，
+    # 就是模型又拿常识补全了。一句都锚不住时直接换成拒答，不交给模型自觉。
+    if is_refusal(corrected) or (meta["injected"] == 0 and meta["unsupported"]):
+        logger.warning(
+            "grounding: regenerated answer ungrounded (injected=%d unsupported=%d), refusing",
+            meta["injected"],
+            len(meta["unsupported"]),
+        )
+        meta["refused"] = True
+        meta["reason"] = "ungrounded"
+        return REFUSAL_TEXT, meta
+
+    meta["reason"] = "probe_relevant"
+    logger.warning(
+        "grounding: regenerated from probe (probe=%d best=%s injected=%d)",
+        len(chunks),
+        meta["probe_best_distance"],
+        meta.get("injected", 0),
+    )
+    return corrected, meta

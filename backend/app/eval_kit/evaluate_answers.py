@@ -1,10 +1,18 @@
 """答案级评测 v2：关键事实命中、引用覆盖、检索触发。
 
-两种模式：
+三种用法：
 
-    # 完整跑（真调模型，20 轮，1-3 分钟）
+    # 完整跑（真调模型，20 轮）
     docker compose -f docker-compose.dev.yml exec app \
         python /app/app/eval_kit/evaluate_answers.py
+
+    # 并发跑（4 路并行，约 4 倍速）
+    docker compose -f docker-compose.dev.yml exec app \
+        python /app/app/eval_kit/evaluate_answers.py --concurrency 4
+
+    # 只重跑指定题，其余沿用上一轮缓存的回答（最快，十几秒）
+    docker compose -f docker-compose.dev.yml exec app \
+        python /app/app/eval_kit/evaluate_answers.py --only 8,14
 
     # 重判（不调模型，拿上一轮保存的回答重套规则，秒级）
     docker compose -f docker-compose.dev.yml exec app \
@@ -12,6 +20,10 @@
 
 重判模式的意义：只改判定规则、不改模型回答时，必须保证「答案没变、只有判分变了」，
 否则分不清指标变化是规则修的，还是模型变了。
+
+--only 的意义：改的是生成侧（提示词、引用补标、拒答逻辑）时，只想验证出问题的那几条。
+未重跑的题沿用上一轮缓存的回答并重新套用当前判分规则，汇总里 mode 记为 partial，
+regenerated_ids 列出真正重跑的题号，避免把「新旧回答混在一起」的分数当成全量分数。
 
 指标口径：
   - answer_accuracy         关键事实全中且无错误事实的比例（20 条）
@@ -69,9 +81,20 @@ def judge(case: dict, answer: str) -> dict:
 
 
 def judge_negative(spec: dict, answer: str) -> bool:
+    """负样本判定：既要用拒答措辞，又不能夹带具体事实。
+
+    any-of 措辞匹配放宽了「怎么说都算拒答」这一侧，但只放宽它会带来一个新漏判：
+    模型先编一个股票代码，再补一句「不在上传的文档中」，措辞全中却是幻觉。
+    所以负样本还带 must_not_contain_regex，命中具体代码形态即判 FAIL。
+    """
     norm = normalize(answer)
     keys = spec.get("must_contain_any") or spec.get("must_contain") or []
-    return any(normalize(k) in norm for k in keys)
+    if not any(normalize(k) in norm for k in keys):
+        return False
+    for pattern in spec.get("must_not_contain_regex") or []:
+        if re.search(pattern, answer):
+            return False
+    return True
 
 
 async def ask(question: str, user_id: str, thread_id: str) -> tuple[str, list]:
@@ -88,6 +111,52 @@ async def ask(question: str, user_id: str, thread_id: str) -> tuple[str, list]:
                 raise
             await asyncio.sleep(3)
     return "", []
+
+
+def parse_args(argv: list[str]) -> tuple[bool, set | None, int]:
+    """解析 --rejudge / --only 8,14,neg / --concurrency 4。"""
+    rejudge = False
+    only: set | None = None
+    concurrency = 1
+
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--rejudge":
+            rejudge = True
+        elif arg == "--only":
+            if index + 1 >= len(argv):
+                raise SystemExit("--only 需要题号，例如 --only 8,14")
+            only = parse_only(argv[index + 1])
+            index += 1
+        elif arg.startswith("--only="):
+            only = parse_only(arg.split("=", 1)[1])
+        elif arg == "--concurrency":
+            if index + 1 >= len(argv):
+                raise SystemExit("--concurrency 需要数字，例如 --concurrency 4")
+            concurrency = max(1, int(argv[index + 1]))
+            index += 1
+        elif arg.startswith("--concurrency="):
+            concurrency = max(1, int(arg.split("=", 1)[1]))
+        index += 1
+
+    return rejudge, only, concurrency
+
+
+def parse_only(raw: str) -> set:
+    picked: set = set()
+    for token in raw.replace(" ", "").split(","):
+        if not token:
+            continue
+        if token.lower() in {"neg", "negative", "n"}:
+            picked.add("neg")
+        elif token.isdigit():
+            picked.add(int(token))
+        else:
+            raise SystemExit(f"无法识别的题号: {token}")
+    if not picked:
+        raise SystemExit("--only 没有给出任何题号")
+    return picked
 
 
 def build_summary(cases, results, negative_record) -> dict:
@@ -162,9 +231,42 @@ def report(summary: dict, results: list, negative_record: dict | None) -> None:
         print(f"  [{mark}] {negative_record['question']}")
         print(f"       回答: {negative_record['answer'][:200]}")
 
+    print("\n=== 引用抽样 ===")
+    fresh_ids = set(summary.get("regenerated_ids") or [])
+    samples = [r for r in results if r["id"] in fresh_ids] or results
+    for r in samples[:3]:
+        snippet = re.sub(r"\s+", " ", r["answer"])[:120]
+        print(f"  Q{r['id']:>2} 引用 {r['citation_count']} 处 | {snippet}")
+
     print("\n=== 结果 ===")
     for key, value in summary.items():
         print(f"{key:>26}: {value}")
+
+
+def build_record(case: dict, answer: str, tool_events: list) -> dict:
+    verdict = judge(case, answer)
+    return {
+        "id": case["id"],
+        "question": case["question"],
+        "answer": answer.strip(),
+        "answer_chars": len(answer.strip()),
+        "must_contain": case.get("must_contain", []),
+        "missing": verdict["missing"],
+        "forbidden_hit": verdict["forbidden_hit"],
+        "citation_count": len(CITATION_RE.findall(answer)),
+        "tool_calls": len(tool_events),
+        "facts_ok": verdict["facts_ok"],
+    }
+
+
+def print_case_result(record: dict) -> None:
+    mark = "PASS" if record["facts_ok"] else "FAIL"
+    extra = f" / 缺 {record['missing']}" if record["missing"] else ""
+    extra += f" / 错误事实 {record['forbidden_hit']}" if record["forbidden_hit"] else ""
+    print(
+        f"    [{mark}] 引用 {record['citation_count']} 处 / "
+        f"工具 {record['tool_calls']} 次{extra}"
+    )
 
 
 async def main() -> None:
@@ -172,7 +274,7 @@ async def main() -> None:
     cases = spec["questions"]
     negative_spec = spec.get("negative_question")
     user_email = os.getenv("EVAL_USER_EMAIL", "admin@example.com")
-    rejudge = "--rejudge" in sys.argv
+    rejudge, only, concurrency = parse_args(sys.argv[1:])
 
     if rejudge:
         if not RESULT_PATH.exists():
@@ -239,53 +341,117 @@ async def main() -> None:
             """,
             user_id,
         )
-        print(f"user={user_email}  chunks={chunks}")
+        print(f"user={user_email}  chunks={chunks}  concurrency={concurrency}")
         if not chunks:
             raise SystemExit("该用户没有分块，先跑 upload_corpus.py")
 
+        prev = None
+        if RESULT_PATH.exists():
+            prev = json.loads(RESULT_PATH.read_text(encoding="utf-8"))
+        cached = {r["id"]: r for r in (prev or {}).get("results", [])}
+
+        targets = [c for c in cases if only is None or c["id"] in only]
+        run_negative = only is None or "neg" in only
+        if only is not None:
+            unknown = {i for i in only if i != "neg"} - {c["id"] for c in cases}
+            if unknown:
+                raise SystemExit(f"题号不存在: {sorted(unknown)}")
+            print(
+                f"[partial] 只重跑 {len(targets)} 条"
+                f"（{'含' if run_negative else '不含'}负样本），"
+                f"其余 {len(cases) - len(targets)} 条沿用上一轮缓存回答"
+            )
+            if not prev:
+                raise SystemExit("--only 需要上一轮结果做缓存，先完整跑一次")
+
+        semaphore = asyncio.Semaphore(concurrency)
+        fresh: dict[int, dict] = {}
+
+        async def run_case(case: dict) -> None:
+            qid = case["id"]
+            async with semaphore:
+                print(f"[{qid:>2}/{len(cases)}] {case['question']}")
+                answer, tool_events = await ask(
+                    case["question"], user_id, f"eval-answer-{qid}"
+                )
+            record = build_record(case, answer, tool_events)
+            fresh[qid] = record
+            print(f"[{qid:>2}] {case['question']}")
+            print_case_result(record)
+
+        tasks = [asyncio.create_task(run_case(case)) for case in targets]
+        negative_record = None
+
+        if run_negative and negative_spec:
+            async def run_negative_case() -> dict:
+                async with semaphore:
+                    print(f"[neg] {negative_spec['question']}")
+                    answer, tool_events = await ask(
+                        negative_spec["question"], user_id, "eval-answer-neg"
+                    )
+                record = {
+                    "question": negative_spec["question"],
+                    "answer": answer.strip(),
+                    "refused": judge_negative(negative_spec, answer),
+                    "citation_count": len(CITATION_RE.findall(answer)),
+                    "tool_calls": len(tool_events),
+                }
+                print(f"    [{'PASS' if record['refused'] else 'FAIL'}] 是否声明文档中不包含")
+                return record
+
+            neg_task = asyncio.create_task(run_negative_case())
+        else:
+            neg_task = None
+
+        if neg_task is not None:
+            negative_record = await neg_task
+
+        await asyncio.gather(*tasks)
+
         results = []
+        cached_ids = []
         for case in cases:
             qid = case["id"]
-            print(f"[{qid:>2}/{len(cases)}] {case['question']}")
-            answer, tool_events = await ask(case["question"], user_id, f"eval-answer-{qid}")
-            verdict = judge(case, answer)
-            record = {
-                "id": qid,
-                "question": case["question"],
-                "answer": answer.strip(),
-                "answer_chars": len(answer.strip()),
-                "must_contain": case.get("must_contain", []),
-                "missing": verdict["missing"],
-                "forbidden_hit": verdict["forbidden_hit"],
-                "citation_count": len(CITATION_RE.findall(answer)),
-                "tool_calls": len(tool_events),
-                "facts_ok": verdict["facts_ok"],
-            }
+            record = fresh.get(qid)
+            if record is None:
+                old = cached.get(qid)
+                if old is None:
+                    continue
+                verdict = judge(case, old["answer"])
+                record = {
+                    "id": qid,
+                    "question": old["question"],
+                    "answer": old["answer"],
+                    "answer_chars": old.get("answer_chars", len(old["answer"])),
+                    "must_contain": case.get("must_contain", []),
+                    "missing": verdict["missing"],
+                    "forbidden_hit": verdict["forbidden_hit"],
+                    "citation_count": old["citation_count"],
+                    "tool_calls": old["tool_calls"],
+                    "facts_ok": verdict["facts_ok"],
+                }
+                cached_ids.append(qid)
             results.append(record)
-            mark = "PASS" if record["facts_ok"] else "FAIL"
-            extra = f" / 缺 {verdict['missing']}" if verdict["missing"] else ""
-            extra += f" / 错误事实 {verdict['forbidden_hit']}" if verdict["forbidden_hit"] else ""
-            print(f"    [{mark}] 引用 {record['citation_count']} 处 / 工具 {len(tool_events)} 次{extra}")
 
-        negative_record = None
-        if negative_spec:
-            print(f"[neg] {negative_spec['question']}")
-            answer, tool_events = await ask(
-                negative_spec["question"], user_id, "eval-answer-neg"
-            )
-            negative_record = {
-                "question": negative_spec["question"],
-                "answer": answer.strip(),
-                "refused": judge_negative(negative_spec, answer),
-                "citation_count": len(CITATION_RE.findall(answer)),
-                "tool_calls": len(tool_events),
-            }
-            print(f"    [{'PASS' if negative_record['refused'] else 'FAIL'}] 是否声明文档中不包含")
+        if negative_record is None and negative_spec:
+            old_neg = (prev or {}).get("negative")
+            if old_neg:
+                negative_record = {
+                    "question": old_neg["question"],
+                    "answer": old_neg["answer"],
+                    "refused": judge_negative(negative_spec, old_neg["answer"]),
+                    "citation_count": old_neg["citation_count"],
+                    "tool_calls": old_neg["tool_calls"],
+                }
 
         summary = build_summary(cases, results, negative_record)
         summary["user"] = user_email
         summary["chunks"] = chunks
-        summary["mode"] = "full"
+        summary["mode"] = "full" if only is None else "partial"
+        summary["concurrency"] = concurrency
+        if only is not None:
+            summary["regenerated_ids"] = sorted(fresh)
+            summary["cached_ids"] = sorted(cached_ids)
         report(summary, results, negative_record)
 
         RESULT_PATH.write_text(

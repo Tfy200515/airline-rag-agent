@@ -216,8 +216,9 @@ class LangGraphAssistant:
 
         output = ""
         tool_events: list[Any] = []
+        all_messages = result.get("messages", [])
 
-        for message in result.get("messages", []):
+        for message in all_messages:
             if isinstance(message, AIMessage):
                 if message.content:
                     output = (
@@ -227,6 +228,33 @@ class LangGraphAssistant:
                     )
                 if hasattr(message, "tool_calls") and message.tool_calls:
                     tool_events.extend(message.tool_calls)
+
+        # 代码级引用守卫：提示词要求每句事实带 [n]，模型会漏且漏的位置每跑一次
+        # 都不一样。这里直接从 tool message 里把检索到的 chunk 读回来，给裸奔的
+        # 事实句补上最匹配那一段的编号，不再依赖模型自觉。
+        from app.agents.citation_guard import guard_answer
+
+        output, guard_meta = guard_answer(output, all_messages)
+        if not guard_meta["chunks"]:
+            from app.agents.grounding import enforce_grounding
+
+            output, guard_meta = await enforce_grounding(
+                output=output,
+                user_input=user_input,
+                agent_context=agent_context,
+                model=self._model,
+                system_prompt=self.system_prompt,
+                meta=guard_meta,
+            )
+        best = guard_meta.get("best_distance")
+        logger.info(
+            "Citation guard: chunks=%d best_distance=%s injected=%d unsupported=%d refused=%s",
+            guard_meta.get("chunks", 0),
+            "-" if best is None else round(best, 4),
+            guard_meta.get("injected", 0),
+            len(guard_meta.get("unsupported") or []),
+            guard_meta.get("refused", False),
+        )
 
         logger.info("Agent run complete. Output length: %d chars", len(output))
 

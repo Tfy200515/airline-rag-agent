@@ -78,6 +78,7 @@
 | `rag-v9` | 评测口径收紧：删掉 Q15 的免检索豁免，工具触发率 1.0 → 0.95 |
 | `rag-v10` | 引用代码级补标 + 代检索兜底 + 无据拒答；答案正确率 1.0、引用覆盖率 1.0、负样本拒答通过 |
 | `rag-v11` | 生产聊天链路接入同一套守卫（先收齐、再校验、再返回），页面表现与评测一致 |
+| `rag-v12` | 守卫扩到四个机制：新增整篇无锚定拒答（`max_sentence_overlap`）；负样本判分器 v5 收紧措辞；阈值经离线分数分布验证 |
 
 ## 四、关键设计决策（面试重点）
 
@@ -125,6 +126,25 @@ LangGraph 编译时挂 `MemorySaver`，若 `thread_id` 用默认值 `"default"`�
 | `chat_files` | `id`、`user_id`→users、`filename`、`size`、`mime_type`、`file_type`、`storage_path`、`parsed_content` | 一次上传一行，`user_id` 建索引 |
 | `document_chunks` | `id`、`file_id`→chat_files(CASCADE)、`chunk_index`、`content`、`embedding vector(1024)` | HNSW 余弦索引 |
 | `tool_calls` | `id`、`message_id`、`tool_name`、`args`、`result`、`status`、`started_at`、`duration_ms` | Agent 工具调用审计 |
+
+### 数据库迁移说明
+
+`backend/alembic/versions/` 下的 25 个迁移文件由 `fastapi-fullstack` 脚手架生成，编号不连续（`0017`、`0019`–`0021`、`0026` 为保留号），当前 head 为 `0028_document_chunks`。
+
+每支迁移在开头检查 feature flag，功能未启用就直接 `return`，因此 `alembic history` 会打印 `— skipped (...)`。这是模板的既定设计，不是未完成的桩文件：
+
+| 迁移 | 状态 | 依赖的 flag |
+|---|---|---|
+| `0000`–`0004_5` | 执行 | 无（核心表：users、organizations、audit_log、conversations、messages、chat_files、sessions、rag、channels） |
+| `0005`–`0009` | 跳过 | `enable_teams`、`enable_rag`、`use_jwt`（组织隔离、知识库、会话 active_kb_ids） |
+| `0010`–`0015` | 跳过 | `enable_billing`、`enable_credits_system`（套餐、订阅、Stripe、积分、用量物化视图） |
+| `0016`、`0018`、`0022`、`0023`、`0025` | 执行 | 无（引导状态、slash 命令、source 组织同步、is_demo、thinking 列） |
+| `0024`、`0027` | 跳过 | `enable_webhooks`、`enable_email` |
+| `0028_document_chunks` | 执行（head） | 无（文档分块 + pgvector 向量列，RAG 主链路） |
+
+本项目实际启用的是核心表、几个单项 `ALTER`、RAG 分块这三条线。其余分支保留在链上是为了迁移历史连续——删任意一支都会让后续迁移的 `down_revision` 断链，`alembic upgrade head` 直接报错。
+
+`.fastapi-fullstack.json` 是脚手架写下的生成参数快照，全仓库只有 `backend/pyproject.toml` 的 `[tool.fastapi-fullstack]` 节引用它，运行时不读取；保留它便于追溯项目是从哪套选项生成的。
 
 ## 六、快速开始
 
@@ -177,8 +197,8 @@ docker compose -f docker-compose.frontend.yml up -d --build
 - **没有真实航班数据源**：登机口、航班状态等信息只能来自用户上传的文档，不能查询实时航班动态。要接实时数据需引入航司/机场 API 或第三方数据服务。
 - **引用编号不可点击**：目前 `[1]` 是纯文本，未做前端跳转到原文片段的锚点。
 - **未做切块策略调优**：当前按固定长度切分，长文档的段落完整性未优化（如按标题/语义边界切）。
-- **无多知识库概念**：`knowledge_bases` 相关迁移为空壳，当前按"我的全部文档"单一集合检索。
-- **单机部署**：Docker 装在 WSL 内，关掉终端后 WSL 虚拟机关机会带走全部容器；生产环境需改为 `restart: unless-stopped` + systemd 或 Docker Desktop。
+- **无多知识库概念**：`knowledge_bases` 那支迁移已随脚手架生成、并串在迁移链上，但 `enable_teams` / `enable_rag` 未开启，迁移被 feature flag 跳过；当前按「我的全部文档」单一集合检索。
+- **单机部署**：Docker 装在 WSL 内，关掉终端后 WSL 虚拟机会带走全部容器；生产环境需改为 `restart: unless-stopped` + systemd 或 Docker Desktop。
 
 ## 九、后续计划
 

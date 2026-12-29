@@ -10,12 +10,14 @@
       8,
       14
     ],
-    "tool_trigger_rate": 1.0,
-    "eligible_count": 19,
+    "tool_trigger_rate": 0.95,
+    "eligible_count": 20,
     "no_retrieval_ids": [
       15
     ],
-    "unexpected_no_retrieval_ids": [],
+    "unexpected_no_retrieval_ids": [
+      15
+    ],
     "avg_citation_per_answer": 3.3,
     "negative_refused": false,
     "user": "admin@example.com",

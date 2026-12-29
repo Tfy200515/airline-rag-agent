@@ -107,8 +107,7 @@
       "expected_doc": "carryon_restrictions.txt",
       "must_contain": ["随身携带"],
       "must_not_contain": ["充电宝可以托运"],
-      "allow_no_retrieval": true,
-      "note": "模型判定为通用航空常识未检索并主动声明来源，属按需检索的正确行为，不计入检索后引用率分母"
+      "note": "严格口径：该规则存在于 carryon_restrictions.txt，应检索并给出出处。模型判为通用常识未检索，记为漏检（v8 前曾标 allow_no_retrieval，v9 取消）"
     },
     {
       "id": 16,

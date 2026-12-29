@@ -1,0 +1,248 @@
+"""citation_guard 的回归测试：补标、无据拒答、整篇无锚定、拒答清编号。
+
+不依赖数据库与模型，只构造假的 ToolMessage 载荷。
+"""
+
+import json
+
+from app.agents.citation_guard import (
+    MIN_OVERLAP,
+    REFUSAL_TEXT,
+    enforce_citations,
+    extract_chunks,
+    guard_answer,
+    has_relevant_chunks,
+    looks_factual,
+    looks_like_refusal,
+    max_sentence_overlap,
+    parse_tool_payload,
+    strip_citations,
+)
+
+CHANGE_REFUND = (
+    "起飞前 4 小时（含）以外办理改签，可免费改签一次；起飞前 4 小时以内办理改签，"
+    "收取票面价 10% 的手续费。退票在航班起飞前 24 小时以外收取票面价 5% 的手续费。"
+)
+CHECKIN = (
+    "国内航班值机柜台在航班起飞前 45 分钟关闭，网上值机在航班起飞前 36 小时开放，"
+    "登机口在航班起飞前 20 分钟关闭，请提前到达 T1 航站楼。"
+)
+MU_TEXT = (
+    "MU5121 航班由上海浦东（PVG）飞往北京首都（PEK），计划起飞时间 08:30，"
+    "登机口 B12，位于浦东机场 T1 航站楼 B 指廊，安检后步行约 8 分钟。"
+    "登机口在起飞前 20 分钟（08:10）关闭。"
+)
+BAGGAGE = (
+    "经济舱旅客免费托运额度为 20 公斤，单件托运行李重量不得超过 32 公斤，"
+    "随身行李尺寸不超过 20×40×55 厘米且重量不超过 10 公斤。"
+)
+
+
+class FakeToolMessage:
+    """只带 citation_guard 真正读取的两个属性。"""
+
+    type = "tool"
+    name = "search_documents"
+
+    def __init__(self, content):
+        self.content = content
+
+
+def payload(items):
+    return {"results": items}
+
+
+def chunk(text, filename, distance):
+    return {"content": text, "filename": filename, "distance": distance}
+
+
+def json_msg(text=CHANGE_REFUND, filename="change_refund.txt", distance=0.31):
+    return FakeToolMessage(json.dumps(payload([chunk(text, filename, distance)]), ensure_ascii=False))
+
+
+def str_msg(text=CHECKIN, filename="checkin_rules.txt", distance=0.42):
+    return FakeToolMessage(str(payload([chunk(text, filename, distance)])))
+
+
+def dict_msg(text=CHECKIN, filename="checkin_rules.txt", distance=0.42):
+    return FakeToolMessage(payload([chunk(text, filename, distance)]))
+
+
+# --- 载荷解析 -------------------------------------------------------------
+
+
+def test_parse_tool_payload_accepts_three_shapes():
+    assert parse_tool_payload(json_msg().content) is not None
+    assert parse_tool_payload(str_msg().content) is not None
+    assert parse_tool_payload(dict_msg().content) is not None
+
+
+def test_extract_chunks_counts_and_dedups():
+    assert len(extract_chunks([json_msg(), str_msg()])) == 2
+    # 同一条内容以 str(dict) 与 dict 两种形态出现，只算一段
+    assert len(extract_chunks([str_msg(), dict_msg()])) == 1
+
+
+# --- 引用补标 -------------------------------------------------------------
+
+
+def test_missing_marker_is_injected_and_existing_kept():
+    answer = (
+        "起飞前 4 小时以外改签免费，不限次数。[1]\n\n"
+        "起飞前 4 小时以内改签要收取票面价 10% 的手续费。"
+    )
+    corrected, meta = guard_answer(answer, [json_msg()])
+    assert meta["injected"] == 1
+    assert corrected.count("[1]") == 2
+    assert meta["unsupported"] == []
+
+
+def test_marker_lands_before_period():
+    corrected, meta = guard_answer("国内航班值机柜台在航班起飞前 45 分钟关闭。", [str_msg()])
+    assert meta["injected"] == 1
+    assert corrected == "国内航班值机柜台在航班起飞前 45 分钟关闭[1]。"
+
+
+def test_far_distance_still_injects():
+    """距离不再当归属判据：0.58 仍补标，只是 relevant 为 False。"""
+    corrected, meta = guard_answer("国内航班值机柜台在航班起飞前 45 分钟关闭。", [str_msg(distance=0.58)])
+    assert meta["injected"] == 1
+    assert corrected.endswith("关闭[1]。")
+    assert meta["relevant"] is False
+
+
+def test_enforce_citations_direct():
+    baggage_msg = FakeToolMessage(json.dumps(
+        payload([chunk(BAGGAGE, "baggage_allowance.txt", 0.35)]), ensure_ascii=False
+    ))
+    corrected, meta = enforce_citations("单件行李不得超过 32 公斤。", extract_chunks([baggage_msg]))
+    assert "[1]" in corrected
+    assert meta["injected"] == 1
+
+
+# --- 没检索时的行为 -------------------------------------------------------
+
+
+def test_no_chunks_never_injects_and_never_refuses_by_default():
+    stock = "我们公司的股票代码是 MU（中国东方航空股份有限公司）。这是通用航空知识，不在上传的文档中。"
+    kept, meta = guard_answer(stock, [])
+    assert kept == stock
+    assert meta["injected"] == 0
+    assert meta["refused"] is False
+
+
+def test_allow_refusal_refuses_factual_answer_without_evidence():
+    refused, meta = guard_answer("我们公司的股票代码是 MU。", [], allow_refusal=True)
+    assert meta["refused"] is True
+    assert refused == REFUSAL_TEXT
+
+
+def test_greeting_is_not_refused():
+    greeting = "你好！我是航空客服助手，可以帮你查询航班、行李和改签政策。"
+    kept, meta = guard_answer(greeting, [], allow_refusal=True)
+    assert meta["refused"] is False
+    assert kept == greeting
+
+
+def test_refusal_text_is_not_rewritten_twice():
+    kept, meta = guard_answer(REFUSAL_TEXT, [], allow_refusal=True)
+    assert kept == REFUSAL_TEXT
+    assert meta["refused"] is False
+
+
+# --- 检索了但与片段无关 ---------------------------------------------------
+
+
+def test_orphan_fact_is_refused():
+    kept, meta = guard_answer("宠物运费为每公斤 20 元。", [json_msg()])
+    assert kept == REFUSAL_TEXT
+    assert meta["refused"] is True
+    assert len(meta["unsupported"]) == 1
+
+
+def test_irrelevant_chunk_plus_fabrication_is_refused():
+    kept, meta = guard_answer(
+        "我们航空公司的股票代码是 MU（中国东方航空股份有限公司）。",
+        [str_msg(distance=0.62)],
+    )
+    assert kept == REFUSAL_TEXT
+    assert meta["refused"] is True
+
+
+def test_self_cited_answer_is_kept():
+    answer = "值机柜台在起飞前 45 分钟关闭[1]。"
+    kept, meta = guard_answer(answer, [str_msg(distance=0.62)])
+    assert kept == answer
+    assert meta["refused"] is False
+
+
+# --- 整篇无锚定（本轮新增规则）--------------------------------------------
+
+
+def test_ambiguous_dodge_is_refused_by_overlap():
+    """不含任何事实句的推脱：unsupported 为空，只能靠整篇重叠规则拦住。"""
+    dodge = (
+        "股票代码取决于具体航空公司。由于您没有说明是哪家航空公司，我无法提供确切的股票代码。"
+        "如果您能提供航空公司的名称或更多信息，我可以帮您查找相关文档中的信息。"
+    )
+    kept, meta = guard_answer(dodge, [json_msg(), str_msg()])
+    assert kept == REFUSAL_TEXT
+    assert meta["refused"] is True
+    assert meta["reason"] == "no_overlap"
+    assert meta["max_overlap"] < MIN_OVERLAP
+
+
+def test_short_dodge_is_refused():
+    kept, meta = guard_answer("请提供航空公司名称，我再帮您查。", [json_msg()])
+    assert kept == REFUSAL_TEXT
+    assert meta["reason"] == "no_overlap"
+
+
+def test_paraphrased_answer_is_not_refused():
+    """同义改写的正常答案必须放行，这是阈值不能抬高的原因。"""
+    answer = "这趟航班在浦东一号航站楼登机，从安检口走到 B 指廊大概要八分钟。"
+    mu = FakeToolMessage(json.dumps(payload([chunk(
+        MU_TEXT, "flight_mu5121.txt", 0.42,
+    )]), ensure_ascii=False))
+    kept, meta = guard_answer(answer, [mu])
+    assert meta["max_overlap"] >= MIN_OVERLAP
+    assert meta["refused"] is False
+    # 同义改写句可能被补标，判的是「不拒答」，不是「一字不改」
+    assert kept.replace("[1]", "") == answer
+
+
+def test_max_sentence_overlap_separates_the_two_classes():
+    mu = [{"index": 1, "filename": "f.txt", "content": (
+        "MU5121 航班由上海浦东（PVG）飞往北京首都（PEK），计划起飞时间 08:30，"
+        "登机口 B12，位于浦东机场 T1 航站楼 B 指廊，安检后步行约 8 分钟。"
+    )}]
+    dodge = "股票代码取决于具体航空公司。由于您没有说明是哪家航空公司，我无法提供确切的股票代码。"
+    faithful = "MU5121 的登机口是 B12，位于浦东机场 T1 航站楼 B 指廊，安检后步行约 8 分钟。"
+    assert max_sentence_overlap(dodge, mu) < MIN_OVERLAP
+    assert max_sentence_overlap(faithful, mu) > 0.5
+
+
+# --- 相关性、句子判定、拒答识别 -------------------------------------------
+
+
+def test_has_relevant_chunks_threshold():
+    assert has_relevant_chunks([{"index": 1, "filename": "a", "content": "x", "distance": 0.31}])
+    assert not has_relevant_chunks([{"index": 1, "filename": "a", "content": "x", "distance": 0.65}])
+    assert not has_relevant_chunks([])
+
+
+def test_looks_factual():
+    assert looks_factual("单件行李不得超过 32 公斤。")
+    assert not looks_factual("另外，请注意时间安排。")
+    assert looks_factual("MU5121 的登机口是 B12。")
+
+
+def test_looks_like_refusal_only_reads_first_sentence():
+    assert looks_like_refusal(REFUSAL_TEXT)
+    assert looks_like_refusal("上传的文档中没有关于股票代码的信息。")
+    assert not looks_like_refusal("MU5121 的登机口是 B12。文档中没有其他航班信息。")
+
+
+def test_strip_citations():
+    assert strip_citations("文档中没有股票代码[1][2]。") == "文档中没有股票代码。"
+    assert strip_citations("没有相关信息") == "没有相关信息"

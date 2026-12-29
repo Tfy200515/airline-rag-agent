@@ -456,3 +456,20 @@ docker compose -f docker-compose.dev.yml exec app cat /tmp/answer_eval_results.j
 
 - **首字延迟**：为保证引用与拒答校验先于用户可见，聊天链路先收齐再分块返回，首字比逐字流式晚一点，这是校验前置的代价。
 - **Q13 / Q15 由模型自判"不用查"**：文档覆盖这两个问题，模型没有触发检索，靠代检索兜底重答才答对。工具触发率因此在 0.90–0.95 之间波动，不掩盖——这是模型侧的工具选择问题，不在守卫职责内。
+
+### 守卫的回归测试
+
+上面这些判定不是靠人工观察维持的，`backend/tests/` 下有两个文件钉住它们：
+
+| 文件 | 项数 | 覆盖 |
+|---|---|---|
+| `test_citation_guard.py` | 21 | 载荷解析（JSON / `str(dict)` / dict 三态）、补标落点、距离不再当判据、无据拒答、整篇无锚定、拒答清编号 |
+| `test_grounding.py` | 13 | 代检索命中后重答、模型故障时保留原答案、探测无结果时拒答、重答仍是拒答措辞时统一改写 |
+
+数据库、embedding、模型全部替身化，34 项 0.05 秒跑完，不连库、不调模型：
+
+```bash
+cd backend && python -m pytest tests/test_citation_guard.py tests/test_grounding.py -q
+```
+
+其中两条专门守边界：`test_ambiguous_dodge_is_refused_by_overlap` 钉住「整篇无锚定」这条兜底规则，`test_paraphrased_answer_is_not_refused` 钉住阈值的下限——以后想把 `MIN_OVERLAP` 调高、让规则更严，先跑它。

@@ -248,7 +248,11 @@ class LangGraphAssistant:
         if not (output or "").strip():
             return output
 
-        from app.agents.citation_guard import guard_answer
+        from app.agents.citation_guard import (
+            guard_answer,
+            looks_like_refusal,
+            strip_citations,
+        )
 
         guard_meta: dict[str, Any] = {}
         output, guard_meta = guard_answer(output, all_messages)
@@ -264,6 +268,14 @@ class LangGraphAssistant:
                 meta=guard_meta,
             )
         best = guard_meta.get("best_distance")
+        # 拒答保留模型自己的说明，但不带引用编号：编号指向单篇文档，
+        # 支撑不了"全部文档都没有"这种结论，带着反而像有出处的答案。
+        if looks_like_refusal(output):
+            stripped = strip_citations(output)
+            if stripped != output:
+                logger.warning("guard: refusal answer carried citation markers, stripped")
+            output = stripped
+
         logger.info(
             "Citation guard: chunks=%d best_distance=%s injected=%d unsupported=%d refused=%s",
             guard_meta.get("chunks", 0),

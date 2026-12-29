@@ -358,4 +358,76 @@ def guard_answer(
         meta["reason"] = "ungrounded"
         return REFUSAL_TEXT, meta
 
+    # 检索发生了，但整篇答案没有任何一句能对上片段：说明内容不是来自文档。
+    # 这条不看措辞、不看是否含数字事实，专门拦「客套话式推脱」——
+    # 上一轮的 "股票代码取决于具体航空公司……我无法提供确切的股票代码" 就是靠这条拦。
+    if not meta["refused"]:
+        overlap = max_sentence_overlap(output, chunks)
+        meta["max_overlap"] = overlap
+        if overlap < MIN_OVERLAP:
+            logger.warning(
+                "citation_guard: retrieved %d chunk(s) but whole answer max overlap %.4f < %.2f; refusing",
+                len(chunks),
+                overlap,
+                MIN_OVERLAP,
+            )
+            meta["refused"] = True
+            meta["reason"] = "no_overlap"
+            return REFUSAL_TEXT, meta
+
     return corrected, meta
+
+
+_REFUSAL_HEAD = re.compile(
+    r"(文档|知识库)[^。！？\n]{0,10}(没有|未提及|未涉及|不包含|未收录|未提供)"
+    r"|没有能回答这个问题|不属于上传文档"
+)
+
+
+def looks_like_refusal(text: str) -> bool:
+    """只看首句是不是拒答口吻。整篇扫关键词会误伤正常答案。"""
+    if not text or not text.strip():
+        return False
+    head = re.split(r"[。！？\n]", text.strip(), maxsplit=1)[0]
+    return bool(_REFUSAL_HEAD.search(head))
+
+
+def strip_citations(text: str) -> str:
+    """拒答不该带引用编号：编号指向单篇文档，支撑不了"全部文档都没有"的结论。"""
+    if not text:
+        return text
+    cleaned = re.sub(r"\[\d+\]", "", text)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def _bigrams(text: str) -> set[str]:
+    compact = re.sub(r"\s+", "", text or "")
+    return {compact[i:i + 2] for i in range(len(compact) - 1)}
+
+
+def max_sentence_overlap(text: str, chunks: list[dict[str, Any]]) -> float:
+    """逐句与片段比对，取全篇最高重叠分。
+
+    与逐句补标用的是同一套字符二元组口径，区别只在于这里对「所有句子」都算，
+    不限于含数字的事实句——客套话和反问式推脱正是从那个缝里漏过去的。
+    """
+    best = 0.0
+    sources = [
+        _bigrams(chunk.get("content") or "")
+        for chunk in chunks
+    ]
+    for sentence in split_sentences(text):
+        target = _bigrams(sentence)
+        if not target:
+            continue
+        for source in sources:
+            if not source:
+                continue
+            score = len(target & source) / len(target)
+            if score > best:
+                best = score
+    return best
+
+

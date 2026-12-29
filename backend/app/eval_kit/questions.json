@@ -1,7 +1,7 @@
 {
   "user_email": "admin@example.com",
   "top_k": 5,
-  "notes": "expected_doc 为 null 的语气负样本，用来检查检索是否会把不相关文档硬塞给模型。",
+  "notes": "expected_doc 为单文档题；expected_docs 为多跳题（需要这些文档同时进入 top-k）；expected_doc 为 null 表示负样本。",
   "questions": [
     { "id": 1, "question": "MU5121 的登机口是哪个", "expected_doc": "flight_mu5121.txt" },
     { "id": 2, "question": "MU5121 登机口几点关闭", "expected_doc": "flight_mu5121.txt" },
@@ -49,6 +49,37 @@
 
     { "id": 33, "question": "你们的股票代码是多少", "expected_doc": null },
     { "id": 34, "question": "上海到北京坐高铁要几个小时", "expected_doc": null },
-    { "id": 35, "question": "你们的 CEO 是谁", "expected_doc": null }
+    { "id": 35, "question": "你们的 CEO 是谁", "expected_doc": null },
+
+    {
+      "id": 36,
+      "question": "MU5121 我经济舱带一件 25 公斤行李，登机口在哪，超重部分收多少钱",
+      "expected_docs": ["flight_mu5121.txt", "baggage_overweight.txt"],
+      "note": "航班位置 + 超重费率，跨两篇"
+    },
+    {
+      "id": 37,
+      "question": "金卡会员带一件 32 公斤行李，超重费怎么算，能进休息室吗",
+      "expected_docs": ["baggage_overweight.txt", "lounge_access.txt"],
+      "note": "超重费率 + 休息室准入，跨两篇"
+    },
+    {
+      "id": 38,
+      "question": "航班因机械故障延误 8 小时，能赔多少钱，这段时间能去休息室吗",
+      "expected_docs": ["delay_compensation.txt", "lounge_access.txt"],
+      "note": "赔偿标准 + 休息室，跨两篇"
+    },
+    {
+      "id": 39,
+      "question": "带 2 岁宝宝坐飞机，婴儿票多少钱，婴儿车能免费托运吗",
+      "expected_docs": ["infant_child.txt", "baggage_allowance.txt"],
+      "note": "婴儿票价 + 婴儿车托运，跨两篇"
+    },
+    {
+      "id": 40,
+      "question": "改签到明天的同一航班，同时要托运一只宠物，改签费和宠物运费各是多少",
+      "expected_docs": ["change_refund.txt", "pet_transport.txt"],
+      "note": "改签费 + 宠物运费，跨两篇"
+    }
   ]
 }

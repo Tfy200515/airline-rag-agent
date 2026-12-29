@@ -1,14 +1,16 @@
-"""语义检索评测：recall@k 与 MRR。
+"""语义检索评测：recall@k、MRR 与跨文档多跳命中。
 
 在 backend 容器内运行（容器里已有 asyncpg / httpx 与全部环境变量）：
 
     docker compose -f docker-compose.dev.yml exec app \
-        python /app/eval_kit/evaluate_retrieval.py
+        python /app/app/eval_kit/evaluate_retrieval.py
 
-流程：读 questions.json -> 逐题生成 query 向量 -> 按 user_id 做向量检索
-     -> 比对 top-k 里是否命中 expected_doc -> 输出 recall@1/3/5 与 MRR。
+题型：
+  - 单文档题：expected_doc 给出唯一正确文档，统计 recall@1/3/5 与 MRR
+  - 多跳题：expected_docs 给出需同时命中的多篇文档，统计「全部命中」比例
+  - 负样本：expected_doc 为 null，检查 top1 距离是否高于阈值
 
-不经过对话模型，纯粹评测「检索」这一层，所以跑得很快、结果可复现。
+结果打印到终端，明细写入 /tmp/eval_results.json（backend/app 为只读挂载）。
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ RAW_DB_URL = os.getenv(
 )
 DB_DSN = RAW_DB_URL.replace("postgresql+asyncpg://", "postgresql://")
 
-# 负样本判定阈值：top1 的余弦距离大于该值，认为「没有硬塞不相关文档」。
+# 负样本判定阈值：top1 余弦距离大于该值，认为「没有硬塞不相关文档」。
 NEGATIVE_DISTANCE_THRESHOLD = 0.45
 
 
@@ -55,7 +57,7 @@ async def embed(client: httpx.AsyncClient, text: str) -> list[float]:
 
 async def main() -> None:
     spec = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
-    questions = spec["questions"]
+    items = spec["questions"]
     top_k = int(spec.get("top_k", 5))
     email = spec.get("user_email", "admin@example.com")
 
@@ -77,15 +79,22 @@ async def main() -> None:
         print(f"user={email}  chunks={total_rows}")
         if not total_rows:
             raise SystemExit("该用户没有分块，请先运行 upload_corpus.py")
-        if total_rows < len({q["expected_doc"] for q in questions if q["expected_doc"]}):
-            print("警告：分块数少于预期文档数，可能语料没有全部入库。\n")
 
-        positives, negatives = [], []
+        singles: list[dict] = []
+        multihops: list[dict] = []
+        negatives: list[dict] = []
+
         async with httpx.AsyncClient(timeout=120.0) as client:
-            for item in questions:
+            for item in items:
                 qid = item["id"]
                 question = item["question"]
-                expected = item.get("expected_doc")
+
+                if item.get("expected_docs"):
+                    expected = list(item["expected_docs"])
+                elif item.get("expected_doc"):
+                    expected = [item["expected_doc"]]
+                else:
+                    expected = []
 
                 emb = await embed(client, question)
                 rows = await conn.fetch(
@@ -106,53 +115,70 @@ async def main() -> None:
                 docs = [r["filename"] for r in rows]
                 best_distance = rows[0]["distance"] if rows else 1.0
 
-                if expected is None:
-                    passed = best_distance > NEGATIVE_DISTANCE_THRESHOLD
+                if not expected:
                     negatives.append(
                         {
                             "id": qid,
                             "question": question,
                             "top1": docs[0] if docs else None,
                             "distance": round(float(best_distance), 4),
-                            "passed": passed,
+                            "passed": bool(best_distance > NEGATIVE_DISTANCE_THRESHOLD),
                         }
                     )
                     continue
 
-                rank = docs.index(expected) + 1 if expected in docs else None
-                positives.append(
-                    {
-                        "id": qid,
-                        "question": question,
-                        "expected": expected,
-                        "top": docs[:top_k],
-                        "rank": rank,
-                    }
-                )
+                ranks = {doc: (docs.index(doc) + 1 if doc in docs else None) for doc in expected}
+                all_hit = all(v is not None for v in ranks.values())
+                worst_rank = max(v for v in ranks.values() if v) if all_hit else None
+
+                record = {
+                    "id": qid,
+                    "question": question,
+                    "expected": expected,
+                    "top": docs[:top_k],
+                    "ranks": ranks,
+                    "all_hit": all_hit,
+                    "worst_rank": worst_rank,
+                    "top1_distance": round(float(best_distance), 4),
+                }
+                (multihops if len(expected) >= 2 else singles).append(record)
 
         def recall_at(k: int) -> float:
-            if not positives:
+            if not singles:
                 return 0.0
-            hit = sum(1 for p in positives if p["rank"] and p["rank"] <= k)
-            return hit / len(positives)
+            hit = sum(1 for s in singles if s["worst_rank"] and s["worst_rank"] <= k)
+            return hit / len(singles)
 
         mrr = (
-            sum(1.0 / p["rank"] for p in positives if p["rank"]) / len(positives)
-            if positives
+            sum(1.0 / s["worst_rank"] for s in singles if s["worst_rank"]) / len(singles)
+            if singles
             else 0.0
         )
 
-        print("\n=== 检索失败明细（未进 top-k）===")
-        misses = [p for p in positives if not p["rank"]]
+        print("\n=== 单文档题：未进 top-k 的失败项 ===")
+        misses = [s for s in singles if not s["worst_rank"]]
         if not misses:
-            print("无：所有正样本均在 top-k 内命中")
-        for p in misses:
-            print(f"  Q{p['id']:>2} {p['question']}  期望={p['expected']}  实际top1={p['top'][:1]}")
+            print("无：所有单文档题均在 top-k 内命中")
+        for s in misses:
+            print(f"  Q{s['id']:>2} {s['question']}  期望={s['expected']}  实际top3={s['top'][:3]}")
 
-        print("\n=== 召回率不在 top1 的样本 ===")
-        for p in positives:
-            if p["rank"] and p["rank"] > 1:
-                print(f"  Q{p['id']:>2} rank={p['rank']}  {p['question']}")
+        print("\n=== 单文档题：非 top-1 命中 ===")
+        shifted = [s for s in singles if s["worst_rank"] and s["worst_rank"] > 1]
+        if not shifted:
+            print("无")
+        for s in shifted:
+            print(f"  Q{s['id']:>2} rank={s['worst_rank']}  {s['question']}")
+
+        print("\n=== 多跳题：需要两篇文档同时进 top-k ===")
+        all_hit_count = sum(1 for m in multihops if m["all_hit"])
+        for m in multihops:
+            flag = "OK " if m["all_hit"] else "MISS"
+            print(f"  [{flag}] Q{m['id']} {m['question']}")
+            for doc, rank in m["ranks"].items():
+                shown = f"rank={rank}" if rank else "未命中"
+                print(f"          {doc:26s} {shown}")
+            if not m["all_hit"]:
+                print(f"          实际 top-{top_k}: {m['top']}")
 
         print("\n=== 负样本（文档里没有的问题）===")
         for n in negatives:
@@ -165,12 +191,14 @@ async def main() -> None:
         summary = {
             "user": email,
             "chunks": total_rows,
-            "positive_count": len(positives),
+            "single_count": len(singles),
+            "multi_hop_count": len(multihops),
             "negative_count": len(negatives),
             "recall@1": round(recall_at(1), 4),
             "recall@3": round(recall_at(3), 4),
             "recall@5": round(recall_at(top_k), 4),
             "mrr": round(mrr, 4),
+            "multi_hop_all_hit": round(all_hit_count / len(multihops), 4) if multihops else None,
             "negative_pass_rate": round(neg_pass / len(negatives), 4) if negatives else None,
         }
 
@@ -182,7 +210,8 @@ async def main() -> None:
             json.dumps(
                 {
                     "summary": summary,
-                    "positives": positives,
+                    "singles": singles,
+                    "multihops": multihops,
                     "negatives": negatives,
                 },
                 ensure_ascii=False,
@@ -192,8 +221,8 @@ async def main() -> None:
         )
         print(f"\n明细已写入 {RESULT_PATH}")
 
-        if not positives:
-            sys.exit("没有正样本，无法计算 recall")
+        if not singles:
+            sys.exit("没有单文档题，无法计算 recall")
     finally:
         await conn.close()
 

@@ -217,7 +217,10 @@ export function useChat(options: UseChatOptions = {}) {
         case "final_result": {
           // Finalize message
           if (currentMessageIdRef.current) {
-            const { output } = wsEvent.data as { output: string };
+            const { output, citations } = wsEvent.data as {
+              output: string;
+              citations?: { index: number; filename: string; content?: string }[];
+            };
             // If the model returned text only via final_result (no streamed
             // text_delta), append it as the trailing text part.
             const fr = useChatStore
@@ -229,6 +232,7 @@ export function useChat(options: UseChatOptions = {}) {
             updateMessage(currentMessageIdRef.current, (msg) => ({
               ...msg,
               isStreaming: false,
+              citations: citations?.length ? citations : msg.citations,
             }));
           }
           setIsProcessing(false);

@@ -1,6 +1,6 @@
 import { parseRAGResults } from "@/components/chat/tool-results/rag";
 import { parseWebSearch } from "@/components/chat/tool-results/web-search";
-import type { ChatMessage, ToolCall } from "@/types";
+import type { ChatMessage, CitationRef, ToolCall } from "@/types";
 
 export interface SourceItem {
   index: number;
@@ -20,7 +20,23 @@ function getToolCalls(message: ChatMessage): ToolCall[] {
   return message.toolCalls ?? [];
 }
 
+function sourcesFromCitations(citations: CitationRef[]): SourceItem[] {
+  return citations.map((c) => ({
+    index: c.index,
+    type: "rag" as const,
+    title: c.filename,
+    subtitle: "引用片段",
+    content: c.content,
+  }));
+}
+
 export function extractSources(message: ChatMessage): SourceItem[] {
+  // 后端守卫的编号映射是权威来源：代检索兜底的片段不在任何工具消息里，
+  // 老的反推逻辑看不到它；同时保证 [n] 与答案里的编号严格对应。
+  if (message.citations?.length) {
+    return sourcesFromCitations(message.citations);
+  }
+
   const sources: SourceItem[] = [];
 
   for (const tc of getToolCalls(message)) {

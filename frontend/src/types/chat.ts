@@ -45,6 +45,17 @@ export interface ChatMessage {
    *  correctly. ``content``/``thinking``/``toolCalls`` are kept in sync as
    *  flat aggregates for copy/persist/rating. */
   parts?: MessagePart[];
+  /** 后端守卫给的编号 -> 片段映射（权威）。此前 Sources 是从 tool 结果
+   *  反推的，代检索兜底时没有工具消息就点不动；有这个字段就以它为准。 */
+  citations?: CitationRef[];
+}
+
+/** 一条引用：答案里的 [index] 指向哪个文件的哪段正文。 */
+export interface CitationRef {
+  index: number;
+  filename: string;
+  /** 片段正文（后端截断到 300 字）。 */
+  content?: string;
 }
 
 export interface ToolCall {

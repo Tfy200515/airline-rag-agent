@@ -77,6 +77,14 @@ services:
     image: ai_agent_app_backend:dev
     pull_policy: never
     container_name: ai_agent_app_celery_worker
+    # 镜像里的统一 HEALTHCHECK 探的是 8000 端口的 API，celery 容器没有这个服务，
+    # 不覆盖就会永远 unhealthy。worker 用 broker 侧的 ping 自证活着。
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -t 5 || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
     volumes:
       - ./backend/app:/app/app:ro
       - media_data:/app/media
@@ -104,6 +112,9 @@ services:
     image: ai_agent_app_backend:dev
     pull_policy: never
     container_name: ai_agent_app_celery_beat
+    # beat 只往 broker 写定时任务，没有可查询的健康状态，探针只会误报。
+    healthcheck:
+      disable: true
     volumes:
       - ./backend/app:/app/app:ro
     command: celery -A app.worker.celery_app beat --loglevel=debug
@@ -127,6 +138,12 @@ services:
     image: ai_agent_app_backend:dev
     pull_policy: never
     container_name: ai_agent_app_flower
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx;raise SystemExit(0 if httpx.get('http://localhost:5555/',timeout=5).status_code == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     command: celery -A app.worker.celery_app flower --port=5555
     ports:
       - "5555:5555"

@@ -13,7 +13,7 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.managed import RemainingSteps
 from langgraph.prebuilt import ToolNode
-from openai import RateLimitError as OpenAIRateLimitError
+from openai import APITimeoutError, RateLimitError as OpenAIRateLimitError
 
 from app.agents.context import reset_current_user_id, set_current_user_id
 from app.agents.prompts import get_system_prompt_with_rag
@@ -124,11 +124,26 @@ class LangGraphAssistant:
 
         max_retries = 3
         backoff_seconds = [2, 4, 8]
+        # 超时只补一次：单次阈值就是 180 秒，再叠三次退避会让用户干等十分钟以上。
+        max_timeout_retries = 1
+        timeout_attempt = 0
         response = None
         for attempt in range(max_retries + 1):
             try:
                 response = await self._model.ainvoke(messages)
                 break
+            except APITimeoutError:
+                if timeout_attempt >= max_timeout_retries:
+                    raise
+                timeout_attempt += 1
+                wait = backoff_seconds[min(attempt, len(backoff_seconds) - 1)]
+                logger.warning(
+                    "Chat model request timed out, retrying in %ss (timeout retry %d/%d)",
+                    wait,
+                    timeout_attempt,
+                    max_timeout_retries,
+                )
+                await asyncio.sleep(wait)
             except OpenAIRateLimitError:
                 if attempt == max_retries:
                     raise

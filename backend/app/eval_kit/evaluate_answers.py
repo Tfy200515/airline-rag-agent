@@ -185,8 +185,17 @@ def build_summary(cases, results, negative_record) -> dict:
         "tool_trigger_rate": round(len(triggered) / len(eligible), 4) if eligible else None,
         "eligible_count": len(eligible),
         "no_retrieval_ids": [r["id"] for r in results if r["tool_calls"] == 0],
+        # 模型没主动检索，但守卫代检索兜底后答案仍带可核验引用：不算异常
+        "backfilled_ids": [
+            r["id"] for r in results if r["tool_calls"] == 0 and r["citation_count"] > 0
+        ],
+        # 真漏检：模型没检索，守卫也没兜出任何引用
         "unexpected_no_retrieval_ids": [
-            r["id"] for r in results if r["tool_calls"] == 0 and r["id"] not in allowed_no_retrieval
+            r["id"]
+            for r in results
+            if r["tool_calls"] == 0
+            and r["citation_count"] == 0
+            and r["id"] not in allowed_no_retrieval
         ],
         "avg_citation_per_answer": round(
             sum(r["citation_count"] for r in results) / total, 2
@@ -220,9 +229,15 @@ def report(summary: dict, results: list, negative_record: dict | None) -> None:
     print("\n=== 未触发检索 ===")
     if not summary["no_retrieval_ids"]:
         print("无：全部触发了检索")
+    backfilled = set(summary.get("backfilled_ids") or [])
     for qid in summary["no_retrieval_ids"]:
-        allowed = qid not in summary["unexpected_no_retrieval_ids"]
-        tag = "按需不检索（规则允许）" if allowed else "异常：应当检索却未检索"
+        r = next(x for x in results if x["id"] == qid)
+        if qid in backfilled:
+            tag = f"模型未主动检索，代检索兜底成功（引用 {r['citation_count']} 处）"
+        elif qid in summary["unexpected_no_retrieval_ids"]:
+            tag = "异常：应当检索却未检索，且无引用兜底"
+        else:
+            tag = "按需不检索（规则允许）"
         print(f"  Q{qid:>2} {tag}")
 
     if negative_record:

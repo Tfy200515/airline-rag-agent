@@ -51,6 +51,10 @@ MIN_CLAIM_LENGTH = 8
 # sentence alone rather than attach a wrong source.
 MIN_OVERLAP = 0.18
 
+# 与片段近乎逐字重合的句子：即便没有数字和单位、looks_factual 认不出来，
+# 也说明它是复述条款而不是模型自己编的。只用于补标，不参与拒答判定。
+QUOTE_OVERLAP = 0.50
+
 REFUSAL_TEXT = (
     "抱歉，你上传的文档中没有能回答这个问题的内容。\n\n"
     "你可以在「知识库」页面上传相关文档后再问我，或者换一种问法描述你要查的内容。"
@@ -292,7 +296,7 @@ def enforce_citations(
     chunks: list[dict[str, Any]],
 ) -> tuple[str, dict[str, Any]]:
     """Attach markers to factual sentences that came back bare."""
-    meta: dict[str, Any] = {"injected": 0, "unsupported": [], "kept": 0}
+    meta: dict[str, Any] = {"injected": 0, "unsupported": [], "kept": 0, "quoted": 0}
     if not output or not chunks:
         return output, meta
 
@@ -303,7 +307,28 @@ def enforce_citations(
             rebuilt.append(sentence)
             continue
         if not looks_factual(sentence):
-            rebuilt.append(sentence)
+            # 不构成「可核查事实」的句子默认不补标。但如果它与某片段几乎逐字重合，
+            # 说明它就是在复述条款，只是这句话里没有数字/单位让 looks_factual
+            # 认出来（例：「特价票（R 舱、O 舱）退改按购票时展示的规则执行」）。
+            # 这种句子补标，否则同一段规则会出现前几条带 [1]、最后一条裸着。
+            # 只动补标，不写 unsupported：拒答判定仍按原来的事实句口径。
+            quoted_index, quoted_score = best_match(sentence, chunks)
+            if (
+                quoted_index is not None
+                and quoted_score >= QUOTE_OVERLAP
+                and len(sentence.strip()) >= MIN_CLAIM_LENGTH
+            ):
+                _debug(
+                    "inject [%d] quoted score=%.3f sentence=%r",
+                    quoted_index,
+                    quoted_score,
+                    sentence.strip()[:60],
+                )
+                rebuilt.append(insert_marker(sentence, quoted_index))
+                meta["injected"] += 1
+                meta["quoted"] += 1
+            else:
+                rebuilt.append(sentence)
             continue
         index, score = best_match(sentence, chunks)
         if index is None or score < MIN_OVERLAP:

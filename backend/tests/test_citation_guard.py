@@ -279,3 +279,33 @@ def test_cited_concrete_facts_are_not_flagged():
 def test_plain_text_without_codes_is_not_flagged():
     assert not has_uncited_concrete_facts(REFUSAL_TEXT)
     assert not has_uncited_concrete_facts("你好！我可以帮你查航班、行李和改签政策。")
+
+
+# --- 逐字复述的条款句 ------------------------------------------------------
+
+SPECIAL_FARE = (
+    "客票改签\n起飞前 4 小时（含）以外：免费改签一次，仅限同航线同日舱位。\n"
+    "起飞前 4 小时以内：收取票面价 10% 的改签费。\n\n客票退票\n"
+    "特价票（R 舱、O 舱）退改按购票时展示的规则执行，通常不退不改。"
+)
+SPECIAL_FARE_CLAUSE = "特价票（R 舱、O 舱）退改按购票时展示的规则执行，通常不退不改。"
+
+
+def test_quoted_clause_without_numbers_gets_marker():
+    """句子没有数字/单位，但与片段几乎逐字重合，应按复述补标。"""
+    text, meta = guard_answer(
+        SPECIAL_FARE_CLAUSE,
+        [json_msg(SPECIAL_FARE, "change_refund.txt", 0.31)],
+    )
+    assert "[1]" in text
+    assert meta["quoted"] == 1
+
+
+def test_plain_sentence_is_not_forced_to_cite():
+    """寒暄/过渡句与片段不重合，不能被硬塞编号。"""
+    text, meta = guard_answer(
+        "不客气！如果还有其他问题，随时可以问我。",
+        [json_msg(SPECIAL_FARE, "change_refund.txt", 0.31)],
+    )
+    assert "[1]" not in text
+    assert meta["quoted"] == 0

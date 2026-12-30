@@ -468,7 +468,7 @@ docker compose -f docker-compose.dev.yml exec app cat /tmp/answer_eval_results.j
 
 准确率与引用率七轮全是 1.0；触发率在 0.90–1.00 之间跳，第 4、5 两轮 20 题全部触发，第 6、7 两轮只漏 Q15。第 6 轮是在模型单次响应约 140 秒的拥塞状态下跑的，指标与前面几轮一致——说明成绩不依赖服务端快慢，也顺带暴露了评测脚本调模型没设超时。第 7 轮复现了同一组合，并且是 `backfilled_ids` 那次改动的第一次真实运行：Q15 被归入「代检索兜底成功」，`unexpected_no_retrieval_ids` 为空——兜底成功与真漏检在统计上分开了。这说明两件事互不牵连：模型偶发漏调工具时，代检索兜底会补上，答案与引用不受影响——**准确率由守卫兜底决定，触发率由模型采样决定**。第三轮的意义在于：把库清空、重新灌语料之后指标照样复现，说明结果不是靠某个陈旧库的残留状态撑出来的。
 
-### 第八到第十二轮：并发上限、负样本与元问题
+### 第八到第十三轮：并发上限、负样本、元问题与复述补标
 
 加跑四轮，暴露两个工程约束：
 
@@ -479,10 +479,12 @@ docker compose -f docker-compose.dev.yml exec app cat /tmp/answer_eval_results.j
 | 10 | 全量 20 题串行 | 1.0 | **False** | `tool_trigger_rate 0.95`（Q15 兜底）、`avg 3.5`，负样本被编造成「股票代码是 MU / 600115」 |
 | 11 | 全量 20 题，3 并发 | 1.0 | **True** | `tool_trigger_rate 0.95`（Q13 兜底）、`avg 3.6`、`citation_miss_ids []`、`errored_ids []` |
 | 12 | 元问题修复后，全量 20 题 3 并发 | 1.0 | **True** | `tool_trigger_rate 0.90`（Q13、Q15 均兜底）、`avg 3.1`、`citation_miss_ids []`、`errored_ids []` |
+| 13 | 逐字复述句补标后，全量 20 题 3 并发 | 1.0 | **True** | `tool_trigger_rate 0.90`（Q13、Q15 均兜底）、`avg 3.4`、`citation_miss_ids []`、`errored_ids []` |
 
 - **并发上限来自 TPM，不是 CPU**：这个免费模型 8 并发必撞限流，3~4 并发稳定。评测脚本默认 `--concurrency 1`，要加速再手动开到 3。
 - **负样本是全套指标里唯一会翻的**：同一道题多次采样能给出三种不同答案，见下一节。
 - **平均引用数随答案长短漂**：3.1–3.95 都在正常区间，同一套守卫下模型把同一段话写长写短都会变，所以只报区间、不追单轮最高值。
+- **一条数字都没有的条款句，以前不补标**：`looks_factual` 只认数字、航班号、单位，像「特价票（R 舱、O 舱）退改按购票时展示的规则执行，通常不退不改」这种句子里一样都没有，于是在 `enforce_citations` 里连 `best_match` 都没跑就被跳过，同一段规则会出现前三条带 `[1]`、最后一条裸着。第 13 轮起补上：不构成事实句的句子，只要与某片段的重叠 ≥ `QUOTE_OVERLAP = 0.5`（近乎逐字复述），照常补该片段编号。只进补标、不写 `unsupported`，所以拒答判定完全没动，误拒概率不升。
 
 ### 负样本为什么不稳定，以及怎么收口
 
@@ -538,10 +540,10 @@ docker compose -f docker-compose.dev.yml exec app cat /tmp/answer_eval_results.j
 
 | 文件 | 项数 | 覆盖 |
 |---|---|---|
-| `test_citation_guard.py` | 25 | 载荷解析（JSON / `str(dict)` / dict 三态）、补标落点、距离不再当判据、无据拒答、整篇无锚定、拒答清编号、编号映射带片段正文、裸编号形态判断 |
+| `test_citation_guard.py` | 27 | 载荷解析（JSON / `str(dict)` / dict 三态）、补标落点、距离不再当判据、无据拒答、整篇无锚定、拒答清编号、编号映射带片段正文、裸编号形态判断、逐字复述补标与寒暄不硬塞 |
 | `test_grounding.py` | 19 | 代检索命中后重答、模型故障时保留原答案、探测无结果时拒答、重答仍是拒答措辞时统一改写、出口收口四种形状、元问题识别 |
 
-数据库、embedding、模型全部替身化，44 项 0.06 秒跑完，不连库、不调模型：
+数据库、embedding、模型全部替身化，46 项 0.06 秒跑完，不连库、不调模型：
 
 ```bash
 cd backend && python -m pytest tests/test_citation_guard.py tests/test_grounding.py -q

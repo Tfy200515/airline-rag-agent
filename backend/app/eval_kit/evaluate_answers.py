@@ -202,6 +202,9 @@ def build_summary(cases, results, negative_record) -> dict:
         )
         if total
         else 0.0,
+        # 调用失败（超时/异常）的题号：它们计入分母但一定不计入命中，
+        # 单列出来，避免把「模型没回来」当成「答错了」混进准确率解释里。
+        "errored_ids": [r["id"] for r in results if r.get("error")],
         "negative_refused": negative_record["refused"] if negative_record else None,
     }
 
@@ -386,9 +389,28 @@ async def main() -> None:
             qid = case["id"]
             async with semaphore:
                 print(f"[{qid:>2}/{len(cases)}] {case['question']}")
-                answer, tool_events = await ask(
-                    case["question"], user_id, f"eval-answer-{qid}"
-                )
+                try:
+                    answer, tool_events = await ask(
+                        case["question"], user_id, f"eval-answer-{qid}"
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    # 单题失败不中断整批：标 ERROR 继续，其余题照跑，
+                    # 否则一题超时会让已经跑完的十几题一起作废。
+                    print(f"[{qid:>2}] ERROR {type(exc).__name__}: {exc}")
+                    fresh[qid] = {
+                        "id": qid,
+                        "question": case["question"],
+                        "answer": "",
+                        "answer_chars": 0,
+                        "must_contain": case.get("must_contain", []),
+                        "missing": case.get("must_contain", []),
+                        "forbidden_hit": [],
+                        "citation_count": 0,
+                        "tool_calls": 0,
+                        "facts_ok": False,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
+                    return
             record = build_record(case, answer, tool_events)
             fresh[qid] = record
             print(f"[{qid:>2}] {case['question']}")
@@ -401,9 +423,20 @@ async def main() -> None:
             async def run_negative_case() -> dict:
                 async with semaphore:
                     print(f"[neg] {negative_spec['question']}")
-                    answer, tool_events = await ask(
-                        negative_spec["question"], user_id, "eval-answer-neg"
-                    )
+                    try:
+                        answer, tool_events = await ask(
+                            negative_spec["question"], user_id, "eval-answer-neg"
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"    [ERROR] 负样本调用失败 {type(exc).__name__}: {exc}")
+                        return {
+                            "question": negative_spec["question"],
+                            "answer": "",
+                            "refused": False,
+                            "citation_count": 0,
+                            "tool_calls": 0,
+                            "error": f"{type(exc).__name__}: {exc}",
+                        }
                 record = {
                     "question": negative_spec["question"],
                     "answer": answer.strip(),

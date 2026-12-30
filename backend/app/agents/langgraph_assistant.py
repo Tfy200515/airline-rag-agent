@@ -100,6 +100,11 @@ class LangGraphAssistant:
             temperature=self.temperature,
             api_key=settings.OPENAI_API_KEY,
             base_url=settings.OPENAI_BASE_URL or None,
+            # 实测模型拥塞时单次响应可达 140 秒，阈值必须高于它，
+            # 否则正常回答会被误判超时。真正不返回时 180 秒失败，而不是永久挂住。
+            timeout=180.0,
+            # 本类已有自己的 429 退避循环（2/4/8 秒），关掉 SDK 内部重试避免叠加放大。
+            max_retries=0,
             **openai_kwargs,
         )
 

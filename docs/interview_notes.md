@@ -1,4 +1,4 @@
-# 面试可讲的 6 句话（每句配一条可当场复现的命令）
+# 面试可讲的 8 句话（每句配一条可当场复现的命令）
 
 > 用法：面试前十分钟过一遍。每句话控制在 30 秒内说完，追问时再往下走一层。
 > 每条都附一条命令 —— 不是用来当场跑给面试官看，是让你确信这句话背后的东西真实存在，讲的时候不心虚。
@@ -129,6 +129,44 @@ docker compose -f docker-compose.dev.yml exec app \
 ---
 
 
+## 第 7 句：引用坐标由后端给，不让前端反推
+
+**怎么说**
+
+> "引用编号 `[1]` 要能点开原文，最省事的做法是前端从工具返回里反推片段。但代检索兜底那条路走不通 —— 模型没调工具，是守卫自己补检索重答的，片段不在任何工具消息里，前端反推为空，`[1]` 就退化成裸方括号。所以我不让前端猜坐标：守卫算出 chunks 时把 `index / filename / 正文（截断 300 字）` 一起写进 `meta['citations']`，正常检索路径和兜底路径都写，随 `final_result` 送到前端；前端有这份权威映射就直接用，拿不到才回退老的反推逻辑。宁可不可点，也不点错段。"
+
+**追问：怎么确认编号没串？**
+
+> "同一个问题走两条路径各问一次。B12 登机口那道题模型调了工具，`[1]` 指向 `flight_mu5121.txt`；充电宝那道模型没调工具、走兜底，`[1]` 指向 `carryon_restrictions.txt`，侧栏正文就是锂电池那条规则。同一个编号在两题指向不同文件，正是我要的 —— 它是以本轮召回序号为口径，不是文档 ID。"
+
+**命令**
+
+```bash
+cd ~/ai_agent_app && grep -n "citations" backend/app/agents/citation_guard.py backend/app/agents/grounding.py backend/app/services/agent_session.py
+grep -n "sourcesFromCitations" -A 8 frontend/src/lib/chat-sources.ts
+```
+
+---
+
+## 第 8 句：一次 pytest 清空了开发库
+
+**怎么说**
+
+> "验证引用可点时，注册账号、灌完 12 篇语料，跑一次 `pytest`，用户和分块全变成 0。第一次以为是容器重启清的，二分下来 `restart app` 之后 1 还是 1；再跑一次 `pytest`，1 变 0。根因是 `tests/test_migrations.py` 里的 `test_downgrade_base` 会执行 `alembic downgrade base`，等于 DROP 所有表，而它的 skip 条件只判断'库能不能连上'。修法是加一道闸：库名不以 `_test` 结尾就整模块 skip。默认全量测试从 `236 passed` 变成 `232 passed / 4 skipped`，跑完数据还在。"
+
+**追问：为什么不直接给测试建独立库？**
+
+> "更彻底的做法是测试单独一个 database，但当前 compose 只起一个库、也没有 CI 环境。闸门是零风险的最小修法：它不假装隔离，但保证误跑不破坏开发数据，同时把'真要验迁移怎么跑'写进 README —— 建 `ai_agent_app_test`、`POSTGRES_DB=... pytest tests/test_migrations.py`。"
+
+**命令**
+
+```bash
+cd ~/ai_agent_app && grep -n "_is_disposable_db" -A 8 backend/tests/test_migrations.py
+docker exec ai_agent_app_db psql -U postgres -d ai_agent_app -P pager=off -c "select (select count(*) from users) users, (select count(*) from document_chunks) chunks;"
+```
+
+---
+
 ## 附一：一条命令报全部数字
 
 ```bash
@@ -136,11 +174,19 @@ cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec app \
   python /app/app/eval_kit/evaluate_retrieval.py 2>&1 | tail -12
 ```
 
-答案层（要真调模型，20 轮，约一分钟）：
+答案层（要真调模型，20 题；模型拥塞时 4 并发实测约 85 分钟，单题失败会标 `ERROR` 继续、不中断整批）：
 
 ```bash
 cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec app \
   python /app/app/eval_kit/evaluate_answers.py --concurrency 4 2>&1 | tail -14
+```
+
+---
+
+守卫与回归测试（不连库、不调模型，秒级）：
+
+```bash
+cd ~/ai_agent_app/backend && python -m pytest tests -q   # 232 passed, 4 skipped
 ```
 
 ---
@@ -157,6 +203,8 @@ cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec app \
 - 自建 12 篇语料 + 40 条标注题的离线评测（32 单文档 / 5 跨文档多跳 / 3 负样本），recall@1 93.75%、recall@3 100%、多跳全命中 100%、MRR 0.969
 - 用 top_k 对照实验（5 vs 3）确定参数：多跳全命中由 100% 降至 60%，据此固定 `top_k = 5` 并记录权衡
 - 生成后守卫：从工具返回解析检索片段，为漏标事实句补 `[n]`；本轮未检索则代检重答，重答锚不住任何片段即替换为标准拒答；再补一条整篇无锚定规则，连不含事实句的客套式推脱也能拦。引用覆盖率由 0.85 提升到 1.0、负样本零编造，页面聊天链路与评测共用同一套判定
+- 引用可追溯：编号 → 文件名/正文的映射由后端下发（正常检索与代检索兜底两条路径口径一致），前端 `[n]` 展开原文片段；解决前端反推时兜底答案不可点、多次检索可能串号的问题
+- 测试安全闸：迁移测试会执行 `alembic downgrade base`（DROP 全表），改为仅库名 `*_test` 时运行，避免常规 `pytest` 清空开发库
 
 ---
 
@@ -181,7 +229,7 @@ cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec app \
 > "这是一个我能解释每一个参数、每一个数字、每一处局限从哪来的 RAG Agent —— 而不只是一个能跑起来的 demo。"
 
 
-## 附四：判分器自己也会错，而且错误方向会翻转
+## 附五：判分器自己也会错，而且错误方向会翻转
 
 负样本判 PASS 不等于模型答得好，得先确认判分器没放水。这条改过四版：
 

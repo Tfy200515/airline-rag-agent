@@ -448,6 +448,7 @@ class ConversationService:
             thinking=data.thinking,
             model_name=data.model_name,
             tokens_used=data.tokens_used,
+            citations=data.citations,
         )
 
     async def delete_message(self, message_id: UUID) -> bool:

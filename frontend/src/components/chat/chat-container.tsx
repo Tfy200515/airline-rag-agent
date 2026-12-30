@@ -125,6 +125,7 @@ export function ChatContainer() {
           parts,
           user_rating: msg.user_rating ?? undefined,
           rating_count: msg.rating_count ?? undefined,
+          citations: msg.citations ?? undefined,
           files: msg.files,
           fileIds: msg.files?.map((f) => f.id),
         });

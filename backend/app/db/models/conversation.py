@@ -77,6 +77,9 @@ class Message(Base, TimestampMixin):
     thinking: Mapped[str | None] = mapped_column(Text, nullable=True)
     model_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tokens_used: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 引用编号 -> 文件名 + 片段正文。落库才能让历史消息里的 [n] 刷新后仍可点；
+    # 空值表示这一轮没有可展示来源（拒答、未检索）。
+    citations: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
 
     conversation: Mapped["Conversation"] = relationship("Conversation", back_populates="messages")
     tool_calls: Mapped[list["ToolCall"]] = relationship(

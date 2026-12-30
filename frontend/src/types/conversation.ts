@@ -17,6 +17,7 @@ export interface ConversationMessage {
   role: "user" | "assistant" | "system";
   content: string;
   thinking?: string | null;
+  citations?: ConversationCitation[] | null;
   created_at: string;
   model_name?: string;
   tokens_used?: number;
@@ -24,6 +25,13 @@ export interface ConversationMessage {
   files?: ChatMessageFile[];
   user_rating?: UserRating;
   rating_count?: { likes: number; dislikes: number } | null;
+}
+
+/** 历史消息里随消息落库的引用映射（编号 -> 文件名 + 片段正文）。 */
+export interface ConversationCitation {
+  index: number;
+  filename: string;
+  content?: string;
 }
 
 export interface ConversationToolCall {

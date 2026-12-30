@@ -166,6 +166,7 @@ class AgentSession:
                     final_output,
                     getattr(assistant, "model_name", None),
                     collected_tool_calls,
+                    citations=getattr(self, "_last_citations", None),
                 )
 
             if assistant_msg_id:
@@ -269,6 +270,8 @@ class AgentSession:
                 "citations": guard_meta.get("citations") or [],
             },
         )
+        # 同一份映射随消息落库：刷新页面后历史消息的 [n] 仍可点。
+        self._last_citations: list[dict[str, Any]] = guard_meta.get("citations") or []
         return final_output
 
     async def _emit_text(self, text: str, size: int = 24) -> None:

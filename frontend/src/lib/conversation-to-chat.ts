@@ -20,6 +20,7 @@ export interface RawMessage {
   created_at: string;
   tool_calls?: RawToolCall[] | null;
   thinking?: string | null;
+  citations?: { index: number; filename: string; content?: string }[] | null;
   user_rating?: number | null;
   rating_count?: { likes: number; dislikes: number } | null;
   files?: ChatMessageFile[] | null;
@@ -65,6 +66,8 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
       : undefined;
 
   const files = Array.isArray(msg.files) ? msg.files : undefined;
+  const citations =
+    Array.isArray(msg.citations) && msg.citations.length ? msg.citations : undefined;
 
   return {
     id: msg.id,
@@ -79,6 +82,7 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     rating_count: msg.rating_count ?? undefined,
     files,
     fileIds: files?.map((f) => f.id),
+    citations,
   };
 }
 

@@ -74,6 +74,9 @@ class MessageCreate(MessageBase):
 
     model_name: str | None = Field(default=None, max_length=100, description="AI model used")
     tokens_used: int | None = Field(default=None, ge=0, description="Token count")
+    citations: list[dict] | None = Field(
+        default=None, description="Citation map: [{index, filename, content}]"
+    )
 
 
 class MessageFileRead(BaseSchema):
@@ -92,6 +95,7 @@ class MessageRead(MessageBase, TimestampSchema):
     conversation_id: UUID
     model_name: str | None = None
     tokens_used: int | None = None
+    citations: list[dict] | None = None
     tool_calls: list[ToolCallRead] = Field(default_factory=list)
     files: list[MessageFileRead] = Field(default_factory=list)
     user_rating: int | None = Field(

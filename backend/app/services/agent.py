@@ -215,6 +215,7 @@ async def persist_assistant_turn(
     model_name: str | None,
     collected_tool_calls: list[dict[str, Any]],
     thinking: str | None = None,
+    citations: list[dict[str, Any]] | None = None,
 ) -> str | None:
     """Persist the assistant message and any tool calls. Returns the saved message id."""
     try:
@@ -223,7 +224,11 @@ async def persist_assistant_turn(
             assistant_msg = await conv_service.add_message(
                 UUID(conversation_id),
                 MessageCreate(
-                    role="assistant", content=output, thinking=thinking, model_name=model_name
+                    role="assistant",
+                    content=output,
+                    thinking=thinking,
+                    model_name=model_name,
+                    citations=citations,
                 ),
             )
             for tc in collected_tool_calls:

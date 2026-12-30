@@ -32,6 +32,7 @@ from uuid import UUID
 
 from app.agents.citation_guard import (
     REFUSAL_TEXT,
+    append_scope_caveat,
     best_distance,
     enforce_citations,
     has_citation_markers,
@@ -75,6 +76,14 @@ _DOC_BOUNDARY_HINTS = (
     "知识库",
     "资料中",
     "文档不包含",
+    "未收录",
+    "没有收录",
+    "未包含",
+    "不包含",
+    "未覆盖",
+    "未提及",
+    "暂无",
+    "没有相关",
 )
 
 
@@ -277,6 +286,11 @@ async def enforce_grounding(
         meta["refused"] = True
         meta["reason"] = "ungrounded"
         return REFUSAL_TEXT, meta
+
+    corrected, scope_label = append_scope_caveat(corrected, chunks)
+    if scope_label:
+        meta["scope_caveat"] = scope_label
+        logger.warning("grounding: scope caveat appended (%s)", scope_label)
 
     # 兜底拿到的片段不在任何工具消息里，前端老的反推逻辑看不到它们；
     # 把权威编号映射一并交出去，[n] 才能点开。拒答路径不写，

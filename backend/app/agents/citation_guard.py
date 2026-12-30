@@ -342,6 +342,120 @@ def enforce_citations(
     return "".join(rebuilt), meta
 
 
+_SCOPE_TERMS = (
+    ("国际航班", "国际航班"),
+    ("国际航线", "国际航线"),
+    ("国内航班", "国内航班"),
+    ("国内航线", "国内航线"),
+    ("公务舱", "公务舱"),
+    ("头等舱", "头等舱"),
+    ("T2航站楼", "T2 航站楼"),
+    ("二号航站楼", "T2 航站楼"),
+    ("T2", "T2 航站楼"),
+    ("日本", "日本"),
+    ("延误险", "延误险"),
+)
+
+SCOPE_CAVEAT_TMPL = "\n\n注：以上内容引自上传文档，文档未按「{label}」区分适用范围，具体以购票时的规则为准。"
+
+
+# 与 grounding._DOC_BOUNDARY_HINTS 同口径，但这里自带一份：
+# citation_guard 不该为了这一句提示反向依赖 grounding。
+_BOUNDARY_HINTS = (
+    "文档中没有",
+    "文档里没有",
+    "文档中未提及",
+    "未提及",
+    "文档未覆盖",
+    "文档不包含",
+    "不属于文档",
+    "文档中涵盖",
+    "文档中未涵盖",
+    "文档范围",
+    "没有能回答",
+    "资料中没有",
+    "知识库中",
+    "没有相关",
+)
+
+
+_BOUNDARY_NEGATIONS = (
+    "未包含",
+    "未覆盖",
+    "未涉及",
+    "未提及",
+    "未提供",
+    "不包含",
+    "没有提及",
+    "没有",
+    "不在",
+)
+
+
+_REDIRECT_HINTS = (
+    "另行",
+    "需向",
+    "建议您查询",
+    "建议咨询",
+    "建议联系",
+    "请咨询",
+    "联系客服",
+    "未收录",
+    "没有收录",
+    "未包含",
+    "未覆盖",
+)
+
+
+def _declares_boundary(text: str) -> bool:
+    """答案有没有自己交代「文档里没有」。
+
+    两种说法都要认：
+      - 否定词在前：这些要求不在本航空公司文档中
+      - 否定词在后：…仅包含 T1，未包含 T2 航站楼的信息
+    所以不能只看一句话里的词序，按「提到文档/知识库/资料 + 出现否定词」组合判。
+    """
+    compact = "".join(text.split())
+    if any(hint in compact for hint in _BOUNDARY_HINTS):
+        return True
+    # 答案把文档外的部分单独划出去、让用户去别处查（「需另行向…查询」），
+    # 或自己说了「未收录/未包含」，边界已经交代清楚——再补一句模板提示只是重复。
+    if any(hint in compact for hint in _REDIRECT_HINTS):
+        return True
+    mentions_doc = any(word in compact for word in ("文档", "知识库", "资料"))
+    negated = any(word in compact for word in _BOUNDARY_NEGATIONS)
+    return mentions_doc and negated
+
+
+def append_scope_caveat(
+    output: str,
+    chunks: list[dict[str, Any]],
+) -> tuple[str, str | None]:
+    """文档只按 A 维写、答案却把它套到 B 维时，补一句范围提示。
+
+    只认一个方向：限定词出现在答案里、却不在它引用的片段里。
+    找不到引用时退回全部片段比对，仍找不到才加，避免漏判成不提示。
+    """
+    if not output or not output.strip() or not chunks:
+        return output, None
+    if "文档未按" in output or _declares_boundary(output):
+        return output, None
+
+    cited = {int(token.strip("[]")) for token in _CITATION_RE.findall(output)}
+    pool = "".join(
+        str(chunk.get("content") or "")
+        for chunk in chunks
+        if not cited or int(chunk.get("index", 0)) in cited
+    )
+    if not pool:
+        pool = "".join(str(chunk.get("content") or "") for chunk in chunks)
+
+    for term, label in _SCOPE_TERMS:
+        if term in output and term not in pool:
+            return output.rstrip() + SCOPE_CAVEAT_TMPL.format(label=label), label
+    return output, None
+
+
 def guard_answer(
     output: str,
     messages: Iterable[Any],
@@ -428,6 +542,13 @@ def guard_answer(
             meta["refused"] = True
             meta["reason"] = "no_overlap"
             return REFUSAL_TEXT, meta
+
+    # 范围越界不是编造：数字可能有出处，错在替文档补了一个它没写的适用范围。
+    # 这类错误 citation_miss_ids 看不见（有引用、也不拒答），只能靠这一句提示。
+    corrected, scope_label = append_scope_caveat(corrected, chunks)
+    if scope_label:
+        meta["scope_caveat"] = scope_label
+        logger.warning("citation_guard: scope caveat appended (%s)", scope_label)
 
     return corrected, meta
 

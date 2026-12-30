@@ -308,3 +308,15 @@ def test_meta_question_is_recognized():
     assert is_meta_question(" 你 能 干 什 么 ")
     assert not is_meta_question("经济舱免费托运多少公斤")
     assert not is_meta_question("充电宝可以托运吗")
+
+
+def test_deflection_not_refused_when_answer_says_not_collected():
+    """「未收录 + 建议查询官网」是已交代边界，不该整条拒答。"""
+    text = "浦东 T2 航站楼的休息室信息未收录，建议您查询机场官网或联系机场服务台。"
+    assert not refuses_deflection(text)
+
+
+def test_deflection_still_refused_for_bare_redirect():
+    """纯指路外部、不提文档口径的答案仍然拒答。"""
+    text = "请访问我们的官网或拨打客服电话查询。"
+    assert refuses_deflection(text)

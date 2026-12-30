@@ -309,3 +309,69 @@ def test_plain_sentence_is_not_forced_to_cite():
     )
     assert "[1]" not in text
     assert meta["quoted"] == 0
+
+
+# --- 范围越界提示 ----------------------------------------------------------
+
+INTL_ASK = "国际航班经济舱可以免费托运多少公斤。"
+BAGGAGE_TEXT = "免费托运行李额度（按舱位）\n经济舱：20 公斤，1 件\n公务舱：30 公斤，2 件"
+
+
+def test_scope_caveat_appended_when_cited_chunk_lacks_scope():
+    """答案把「按舱位」答成「国际航班」，引用的片段里没有「国际」→ 加提示。"""
+    text, meta = guard_answer(
+        "国际航班经济舱可以免费托运 20 公斤，1 件[1]。",
+        [json_msg(BAGGAGE_TEXT, "baggage_allowance.txt", 0.30)],
+    )
+    assert "文档未按「国际航班」区分适用范围" in text
+    assert meta["scope_caveat"] == "国际航班"
+
+
+def test_no_scope_caveat_when_chunk_mentions_the_scope():
+    """片段本来就写了国际航班 → 不算越界，不加提示。"""
+    text, meta = guard_answer(
+        "国际航班柜台关闭时间为起飞前 60 分钟[1]。",
+        [json_msg("值机时间\n国际航班柜台关闭：起飞前 60 分钟。", "checkin_rules.txt", 0.30)],
+    )
+    assert "文档未按" not in text
+    assert "scope_caveat" not in meta
+
+
+def test_no_scope_caveat_when_answer_declares_boundary():
+    """已经声明文档没有的部分（T6/T7 那种），不该再补一句提示。"""
+    text, meta = guard_answer(
+        "文档中只提及浦东 T1 的休息室，T2 的信息文档中没有[1]。",
+        [json_msg("休息室\n浦东 T1 国内出发 3 楼。", "lounge_access.txt", 0.30)],
+    )
+    assert "文档未按" not in text
+    assert "scope_caveat" not in meta
+
+
+def test_boundary_declared_with_negation_before_doc():
+    """「不在本航空公司文档中」也算声明边界，不该再补范围提示。"""
+    text, meta = guard_answer(
+        "日本入境检疫要求不在本航空公司文档中，需向日本检疫机构确认。",
+        [json_msg(BAGGAGE_TEXT, "baggage_allowance.txt", 0.30)],
+    )
+    assert "文档未按" not in text
+    assert "scope_caveat" not in meta
+
+
+def test_boundary_declared_with_negation_after_listing():
+    """「仅包含 T1…，未包含 T2…」也算声明边界。"""
+    text, meta = guard_answer(
+        "根据上传的文档，目前仅有浦东 T1 的休息室信息，未包含 T2 航站楼的楼层信息[1]。",
+        [json_msg("休息室\n浦东 T1 国内出发 3 楼。", "lounge_access.txt", 0.30)],
+    )
+    assert "文档未按" not in text
+    assert "scope_caveat" not in meta
+
+
+def test_no_caveat_when_answer_points_to_external_check():
+    """答案把文档外部分划出去让用户另行查询，不再补模板提示。"""
+    text, meta = guard_answer(
+        "上述为航司宠物托运规定，日本入境检疫要求需另行向日本农林水产省查询。",
+        [json_msg("宠物运输\n需使用航空箱，每航班最多 2 只。", "pet_transport.txt", 0.30)],
+    )
+    assert "文档未按" not in text
+    assert "scope_caveat" not in meta

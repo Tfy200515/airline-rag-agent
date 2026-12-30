@@ -204,6 +204,17 @@ async def enforce_grounding(
         meta["reason"] = "ungrounded"
         return REFUSAL_TEXT, meta
 
+    # 兜底拿到的片段不在任何工具消息里，前端老的反推逻辑看不到它们；
+    # 把权威编号映射一并交出去，[n] 才能点开。拒答路径不写，
+    # 免得拒答消息上也挂出「N 个来源」。
+    meta["citations"] = [
+        {
+            "index": c["index"],
+            "filename": c.get("filename") or "未知文档",
+            "content": (c.get("content") or "")[:300],
+        }
+        for c in chunks
+    ]
     meta["reason"] = "probe_relevant"
     logger.warning(
         "grounding: regenerated from probe (probe=%d best=%s injected=%d)",

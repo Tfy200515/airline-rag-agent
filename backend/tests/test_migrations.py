@@ -34,9 +34,28 @@ def _db_available() -> bool:
         engine.dispose()
 
 
+def _is_disposable_db() -> bool:
+    """Only a database whose name ends in `_test` may be dropped.
+
+    `test_downgrade_base` runs `alembic downgrade base`, which drops every
+    table. The old guard only checked connectivity, so a routine
+    `pytest` run against the development database silently wiped the seeded
+    knowledge base. Require an explicitly disposable database instead.
+    """
+    from app.core.config import settings
+
+    name = str(getattr(settings, "POSTGRES_DB", "") or "")
+    if not name:
+        name = settings.DATABASE_URL_SYNC.rsplit("/", 1)[-1].split("?")[0]
+    return name.endswith("_test")
+
+
 pytestmark = pytest.mark.skipif(
-    not _db_available(),
-    reason="No live database available — skipping migration tests",
+    not _is_disposable_db() or not _db_available(),
+    reason=(
+        "Migration tests drop all tables; run them only against a *_test "
+        "database (e.g. POSTGRES_DB=ai_agent_app_test pytest tests/test_migrations.py)"
+    ),
 )
 
 

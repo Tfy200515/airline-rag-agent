@@ -1,4 +1,4 @@
-# 面试可讲的 9 句话（每句配一条可当场复现的命令）
+# 面试可讲的 10 句话（每句配一条可当场复现的命令）
 
 > 用法：面试前十分钟过一遍。每句话控制在 30 秒内说完，追问时再往下走一层。
 > 每条都附一条命令 —— 不是用来当场跑给面试官看，是让你确信这句话背后的东西真实存在，讲的时候不心虚。
@@ -185,6 +185,35 @@ docker exec ai_agent_app_db psql -U postgres -d ai_agent_app -P pager=off \
 grep -n "citations" frontend/src/components/chat/chat-container.tsx
 ```
 
+## 第 10 句：知识库外的问题，拒答要按形状收口，不能靠提示词
+
+**怎么说**
+
+> "负样本这题是全套指标里唯一会翻的。同一句「你们的股票代码是多少」，反复采样给出三种答案：标准拒答（对）、『建议访问官网或证券交易所查询』（判分器判错，其实已声明文档没有）、『我们公司的股票代码是 MU，A 股代码 600115』（纯编造）。三种形态说明这不是概率问题，是缺一道按形状判断的出口。
+>
+> 定位靠两行日志：先看串行全量日志里负样本那一段有没有 `grounding:` —— 一行都没有，说明 `guard_meta["chunks"]` 非空，模型自己调了检索，`enforce_grounding` 整段被跳过；再读 `should_refuse` 的分支，它只拦『有事实句但锚不住』，纯自述式拒绝和裸编号编造两头不靠，原样放行。
+>
+> 修法两条，都在 `guard_output` 出口，提示词一个字没动：一是『无编号 + 未声明文档边界 + 指路外部渠道』换标准拒答（`deflected_to_external`）；二是『整篇零编号却出现三位以上连续数字或独立两位字母』换标准拒答（`uncited_concrete_facts`）——`looks_factual` 认不出没有单位的裸编号，只能按形态补。判分器那边另补 5 个同样带『文档/知识库』语境的措辞，`must_not_contain_regex` 一个没放宽。"
+
+**追问：为什么不在提示词里要求先声明文档边界？**
+
+> "同一题两次采样措辞都不同，说明提示词层面的约束是概率性的；而且改提示词会改变全部回答的风格，没有对照评测预算之前不敢动。出口判断是确定性的：这一次输出落到哪种形状，结果就是哪样，可测。"
+
+**追问：这条规则会不会误杀正常答案？**
+
+> "会有一类：确有文档依据、但代码没补上编号的答案会被拒。它在链路里本该先被 `guard_answer` 补标，落到这条说明补标已失败，宁可拒答。验收方式是全量 20 题复跑，看带编号的正常答案有没有掉——第 11 轮 3 并发跑完，准确率和引用率仍 1.0。"
+
+**命令**
+
+```bash
+# 日志里找负样本那次有没有进 grounding
+grep -n "neg\|grounding" /tmp/eval20_serial.log | tail -20
+# 只跑负样本，连跑两次看是否稳定
+for i in 1 2; do docker compose -f docker-compose.dev.yml exec -T app \
+  python -u /app/app/eval_kit/evaluate_answers.py --only neg --concurrency 1 \
+  2>&1 | grep -A4 "=== 负样本 ==="; done
+```
+
 ## 附一：一条命令报全部数字
 
 ```bash
@@ -192,11 +221,11 @@ cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec app \
   python /app/app/eval_kit/evaluate_retrieval.py 2>&1 | tail -12
 ```
 
-答案层（要真调模型，20 题；模型拥塞时 4 并发实测约 85 分钟，单题失败会标 `ERROR` 继续、不中断整批）：
+答案层（要真调模型，20 题；8 并发必撞免费模型的 TPM 限流、3~4 并发稳定，单题失败会标 `ERROR` 继续、不中断整批）：
 
 ```bash
 cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec app \
-  python /app/app/eval_kit/evaluate_answers.py --concurrency 4 2>&1 | tail -14
+  python /app/app/eval_kit/evaluate_answers.py --concurrency 3 2>&1 | tail -14
 ```
 
 ---

@@ -195,14 +195,14 @@ docker compose -f docker-compose.frontend.yml up -d --build
 ## 八、已知限制
 
 - **没有真实航班数据源**：登机口、航班状态等信息只能来自用户上传的文档，不能查询实时航班动态。要接实时数据需引入航司/机场 API 或第三方数据服务。
-- **引用可点击，但刷新即失效**：当前轮的 `[n]` 能展开对应原文片段（见第十三节），但 `citations` 只活在内存的消息对象里、没有随消息落库，刷新页面后历史消息退回纯文本编号。持久化需要给消息表加一个 JSON 列。
+- **迁移 0029 之前的老消息没有引用映射**：`citations` 现在随助手消息落库，刷新后新回答的 `[n]` 仍可点开（见第十三节）；但迁移之前落库的历史消息 `citations` 为 `null`，仍退回纯文本编号，要回填才能补上。
 - **未做切块策略调优**：当前按固定长度切分，长文档的段落完整性未优化（如按标题/语义边界切）。
 - **无多知识库概念**：`knowledge_bases` 那支迁移已随脚手架生成、并串在迁移链上，但 `enable_teams` / `enable_rag` 未开启，迁移被 feature flag 跳过；当前按「我的全部文档」单一集合检索。
 - **单机部署**：Docker 装在 WSL 内，关掉终端后 WSL 虚拟机会带走全部容器；生产环境需改为 `restart: unless-stopped` + systemd 或 Docker Desktop。
 
 ## 九、后续计划
 
-1. 引用持久化：把 `citations` 随消息存库，让历史消息里的 `[n]` 刷新后仍可点（当前仅当前轮可点）
+1. 老消息引用回填：为迁移 0029 之前落库的消息补 `citations`（按 `content` 里的编号重查，或重跑一次检索），让更早的历史会话也能点开
 2. 查询分解：复合问题拆子查询分别检索再合并，验证 `top_k = 3` 下能否保住多跳全命中
 3. 切块优化：按语义/标题边界切分，重叠窗口
 4. 多文档类型：PDF / DOCX 解析接入（已有白名单，未验证解析质量）
@@ -543,6 +543,26 @@ cd backend && python -m pytest tests/test_citation_guard.py tests/test_grounding
 
 第二行是本次的关键：工具 0 次、答案仍带引用，以前这种答案的前端完全看不到片段。
 
+### 再进一步：刷新之后还能点
+
+上面这套只解决了「当轮回话内可点」。`citations` 原本只活在内存的消息对象里，一旦 F5，浏览器拿回来的只有历史消息的 `content`，`[n]` 退回纯文本——引用可追溯只要没落进记录，就只在当轮成立。
+
+修法是把映射随消息一起存：
+
+| 位置 | 改动 |
+|---|---|
+| `alembic/versions/0029_message_citations.py` | `messages` 表新增 `citations JSONB NULL`（`down_revision = 0028_document_chunks`） |
+| `db/models/conversation.py` | `Message.citations: Mapped[list[dict] \| None]` |
+| `schemas/conversation.py` | `MessageCreate` / `MessageRead` 各加 `citations` |
+| `repositories/conversation.py` · `services/conversation.py` | `create_message` / `add_message` 透传 |
+| `services/agent.py` · `agent_session.py` | `persist_assistant_turn(citations=...)`，值取自 `final_result` 那份映射 |
+| 前端 `conversation-to-chat.ts` | 接口返回的 `citations` 提到 `ChatMessage` 上 |
+| 前端 `chat-container.tsx` | 历史消息转 `ChatMessage` 时带上 `citations` |
+
+最后一格是最容易漏的：`chat-container` 是把接口的 `ConversationMessage` **逐字段手写**成 `ChatMessage` 的，接口、store、渲染层都对了，字段清单里没这一项，刷新后照样丢。定位方式是三层各查一次——库里 `citations is not null`、`curl /conversations/{id}/messages` 打印每个对象的 `keys()`、前端映射文件 `grep` ——把问题夹逼到那个对象字面量上。
+
+验证：问「充电宝可以托运吗」→ 答案带 `1` → **F5** → 从左侧点回该会话 → 仍能点开 `carryon_restrictions.txt`。落库体积约 1.3 KB/条（5 条片段 × 正文截断 300 字）。
+
 ### 顺带撞出的一次测试事故：`pytest` 清掉了开发库
 
 验证过程中出现了两次「注册完账号、灌完语料，跑一次测试后用户和分块全部归零」。定位过程：
@@ -564,6 +584,6 @@ cd backend && POSTGRES_DB=ai_agent_app_test python -m pytest tests/test_migratio
 
 ### 本轮遗留
 
-- 引用映射没有持久化，刷新页面后历史消息的 `[n]` 仍是纯文本（见第八节已知限制）；
+- 迁移 0029 之前落库的老消息 `citations` 未回填，刷新后仍是纯文本（见第八节已知限制）；
 - 编号是**本轮召回序号**，跨题同名编号指向不同文件，前端不做跨轮去重；
 - 事故后知识库重新灌入，当前为 **12 个文件 / 12 个分块**（原先 13 个分块，差异来自一个文档多了一个切分点）。第十、十一节的检索与答案评测数字是在 13 分块语料上测得的，引用前若要严格对齐，应重跑一次。

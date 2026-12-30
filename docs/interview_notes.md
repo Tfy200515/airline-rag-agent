@@ -1,4 +1,4 @@
-# 面试可讲的 8 句话（每句配一条可当场复现的命令）
+# 面试可讲的 9 句话（每句配一条可当场复现的命令）
 
 > 用法：面试前十分钟过一遍。每句话控制在 30 秒内说完，追问时再往下走一层。
 > 每条都附一条命令 —— 不是用来当场跑给面试官看，是让你确信这句话背后的东西真实存在，讲的时候不心虚。
@@ -166,6 +166,24 @@ docker exec ai_agent_app_db psql -U postgres -d ai_agent_app -P pager=off -c "se
 ```
 
 ---
+
+## 第 9 句：能点的引用要落库，内存里的映射刷新就没了
+
+**怎么说**
+
+> "引用可点这件事我做了两遍才做对。第一遍只做对了当轮：守卫把编号映射随 `final_result` 事件发给前端，`[n]` 能展开原文。但 F5 之后前端拿回来的只有历史消息的 `content`，编号退回纯文本——引用可追溯只要没落进记录，就只在当轮成立。第二遍给 `messages` 加了 `citations JSONB` 列（迁移 0029），会话收尾时把那份映射随助手消息一起写入，历史消息再读出来照旧可点。中间卡了一次：`chat-container` 是把接口消息逐字段手写成 `ChatMessage` 的，字段清单漏了 `citations`，后端和 store 都对、页面还是纯文本。"
+
+**追问：怎么定位的？**
+
+> "三层分别验——库里 `citations is not null`、`curl` 打消息接口打印每个对象的 `keys()`、再 grep 前端映射文件。前两层都过了，问题就必然落在那个手写的对象字面量上。"
+
+**命令**
+
+```bash
+docker exec ai_agent_app_db psql -U postgres -d ai_agent_app -P pager=off \
+  -c "select role, citations is not null as has_cites, length(citations::text) from messages order by created_at desc limit 2;"
+grep -n "citations" frontend/src/components/chat/chat-container.tsx
+```
 
 ## 附一：一条命令报全部数字
 

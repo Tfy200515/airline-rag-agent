@@ -165,6 +165,29 @@ def format_context(chunks: list[dict[str, Any]]) -> str:
     )
 
 
+_META_QUESTION_HINTS = (
+    "你能做什么",
+    "你能干什么",
+    "你会什么",
+    "你能帮我做什么",
+    "你有什么功能",
+    "你是谁",
+    "你叫什么",
+    "介绍一下你自己",
+    "怎么用你",
+)
+
+
+def is_meta_question(text: str) -> bool:
+    """自我介绍 / 能力询问：答案讲的是「我能帮你查什么」，天生没有文档出处。
+
+    这类问题不进代检索与接地判定：重答里每句能力描述都会被算成无锚定的事实句，
+    整篇被判成编造，于是「你能做什么」反而收到一句拒答。
+    """
+    compact = "".join((text or "").split())
+    return any(hint in compact for hint in _META_QUESTION_HINTS)
+
+
 def should_refuse(output: str) -> bool:
     """Refuse only an answer that actually claims something, never small talk."""
     if not output.strip() or is_refusal(output):

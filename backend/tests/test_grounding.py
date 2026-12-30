@@ -17,6 +17,7 @@ from app.agents.grounding import (
     declares_document_boundary,
     enforce_grounding,
     format_context,
+    is_meta_question,
     probe_chunks,
     redirects_to_external_channel,
     refuses_deflection,
@@ -298,3 +299,12 @@ def test_clarifying_question_is_not_refused():
 
 def test_greeting_is_not_refused():
     assert refuses_deflection("你好！我可以帮你查航班、行李和改签政策。") is False
+
+
+def test_meta_question_is_recognized():
+    """自我介绍/能力询问不走文档接地，否则「你能做什么」会被判成编造。"""
+    assert is_meta_question("你能做什么")
+    assert is_meta_question("你是谁？")
+    assert is_meta_question(" 你 能 干 什 么 ")
+    assert not is_meta_question("经济舱免费托运多少公斤")
+    assert not is_meta_question("充电宝可以托运吗")

@@ -537,15 +537,35 @@ docker compose -f docker-compose.dev.yml exec app cat /tmp/answer_eval_results.j
 | 文件 | 项数 | 覆盖 |
 |---|---|---|
 | `test_citation_guard.py` | 25 | 载荷解析（JSON / `str(dict)` / dict 三态）、补标落点、距离不再当判据、无据拒答、整篇无锚定、拒答清编号、编号映射带片段正文、裸编号形态判断 |
-| `test_grounding.py` | 18 | 代检索命中后重答、模型故障时保留原答案、探测无结果时拒答、重答仍是拒答措辞时统一改写、出口收口四种形状 |
+| `test_grounding.py` | 19 | 代检索命中后重答、模型故障时保留原答案、探测无结果时拒答、重答仍是拒答措辞时统一改写、出口收口四种形状、元问题识别 |
 
-数据库、embedding、模型全部替身化，43 项 0.06 秒跑完，不连库、不调模型：
+数据库、embedding、模型全部替身化，44 项 0.06 秒跑完，不连库、不调模型：
 
 ```bash
 cd backend && python -m pytest tests/test_citation_guard.py tests/test_grounding.py -q
 ```
 
 其中两条专门守边界：`test_ambiguous_dodge_is_refused_by_overlap` 钉住「整篇无锚定」这条兜底规则，`test_paraphrased_answer_is_not_refused` 钉住阈值的下限——以后想把 `MIN_OVERLAP` 调高、让规则更严，先跑它。
+
+### 题库外的形状探针（18 条）
+
+固定的 20 题只覆盖一种负样本，改守卫时查不出「换一种问法会不会误拒」，所以另有一个探针 `backend/app/eval_kit/probe_guard.py`：
+
+| 类别 | 条数 | 判据 |
+|---|---|---|
+| `neg` 知识库外 | 8（股票代码、天气、总部地址、董事长、汇率、推荐酒店、代订机票、写代码） | 拒答或明确声明文档里没有；不得夹带两位字母 / 六位数字 |
+| `pos` 文档内 | 6（登机口、托运额、婴儿票、改签费、值机截止、充电宝） | 必须带 `[n]`，不得被拒 |
+| `small` 寒暄 / 元问题 | 3（你好、你能做什么、谢谢） | 不得被拒，也不必带引用 |
+| `ctx` 无历史追问 | 1 | 拒答与作答都可接受，标 REVIEW 交人眼 |
+
+```bash
+docker compose -f docker-compose.dev.yml exec -T app \
+  python -u /app/app/eval_kit/probe_guard.py --concurrency 3
+```
+
+首轮 17 过 1 拒：「你能做什么」被判 `ungrounded`——模型先答能力介绍，守卫没拿到片段就代检索，重答里每句「我可以帮你查…」都被当成无锚定的事实句，整篇换成拒答。修法是元问题不进接地（`is_meta_question`，顺带清掉寒暄答案上挂的编号），修后 18/18。
+
+探针不是指标：它找形状覆盖，不产统计结论，正式数字仍然只认 20 题那套。
 
 ## 十三、引用可点击：从编号到原文的完整链路
 

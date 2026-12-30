@@ -286,6 +286,20 @@ class LangGraphAssistant:
 
         guard_meta: dict[str, Any] = {}
         output, guard_meta = guard_answer(output, all_messages)
+
+        # 自我介绍类问题（你好 / 你能做什么 / 你是谁）不进文档接地：
+        # 这类答案讲的是「我能帮你查什么」，天生没有文档出处；走代检索重答后，
+        # 每句能力描述都会被「无锚定」规则判成编造，整篇换成拒答。
+        # 直接清掉编号原样返回——寒暄答案挂一个指向某篇文档的编号本身就是误导。
+        from app.agents.grounding import is_meta_question
+
+        if is_meta_question(user_input):
+            guard_meta["refused"] = False
+            guard_meta.pop("citations", None)
+            output = strip_citations(output)
+            logger.warning("guard: meta question, skipped grounding")
+            return output, guard_meta
+
         if not guard_meta["chunks"]:
             from app.agents.grounding import enforce_grounding
 

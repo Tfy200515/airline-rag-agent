@@ -195,14 +195,14 @@ docker compose -f docker-compose.frontend.yml up -d --build
 ## 八、已知限制
 
 - **没有真实航班数据源**：登机口、航班状态等信息只能来自用户上传的文档，不能查询实时航班动态。要接实时数据需引入航司/机场 API 或第三方数据服务。
-- **引用编号不可点击**：目前 `[1]` 是纯文本，未做前端跳转到原文片段的锚点。
+- **引用可点击，但刷新即失效**：当前轮的 `[n]` 能展开对应原文片段（见第十三节），但 `citations` 只活在内存的消息对象里、没有随消息落库，刷新页面后历史消息退回纯文本编号。持久化需要给消息表加一个 JSON 列。
 - **未做切块策略调优**：当前按固定长度切分，长文档的段落完整性未优化（如按标题/语义边界切）。
 - **无多知识库概念**：`knowledge_bases` 那支迁移已随脚手架生成、并串在迁移链上，但 `enable_teams` / `enable_rag` 未开启，迁移被 feature flag 跳过；当前按「我的全部文档」单一集合检索。
 - **单机部署**：Docker 装在 WSL 内，关掉终端后 WSL 虚拟机会带走全部容器；生产环境需改为 `restart: unless-stopped` + systemd 或 Docker Desktop。
 
 ## 九、后续计划
 
-1. 引用可追溯：前端点 `[1]` 弹出对应原文片段
+1. 引用持久化：把 `citations` 随消息存库，让历史消息里的 `[n]` 刷新后仍可点（当前仅当前轮可点）
 2. 查询分解：复合问题拆子查询分别检索再合并，验证 `top_k = 3` 下能否保住多跳全命中
 3. 切块优化：按语义/标题边界切分，重叠窗口
 4. 多文档类型：PDF / DOCX 解析接入（已有白名单，未验证解析质量）
@@ -497,13 +497,73 @@ docker compose -f docker-compose.dev.yml exec app cat /tmp/answer_eval_results.j
 
 | 文件 | 项数 | 覆盖 |
 |---|---|---|
-| `test_citation_guard.py` | 21 | 载荷解析（JSON / `str(dict)` / dict 三态）、补标落点、距离不再当判据、无据拒答、整篇无锚定、拒答清编号 |
+| `test_citation_guard.py` | 22 | 载荷解析（JSON / `str(dict)` / dict 三态）、补标落点、距离不再当判据、无据拒答、整篇无锚定、拒答清编号、编号映射带片段正文 |
 | `test_grounding.py` | 13 | 代检索命中后重答、模型故障时保留原答案、探测无结果时拒答、重答仍是拒答措辞时统一改写 |
 
-数据库、embedding、模型全部替身化，34 项 0.05 秒跑完，不连库、不调模型：
+数据库、embedding、模型全部替身化，35 项 0.05 秒跑完，不连库、不调模型：
 
 ```bash
 cd backend && python -m pytest tests/test_citation_guard.py tests/test_grounding.py -q
 ```
 
 其中两条专门守边界：`test_ambiguous_dodge_is_refused_by_overlap` 钉住「整篇无锚定」这条兜底规则，`test_paraphrased_answer_is_not_refused` 钉住阈值的下限——以后想把 `MIN_OVERLAP` 调高、让规则更严，先跑它。
+
+## 十三、引用可点击：从编号到原文的完整链路
+
+### 问题：同一个 `[n]`，两条路径表现不一样
+
+引用编号在前端原本是靠**反推**的：`extractSources()` 遍历工具消息，把 `search_documents` 返回的片段转成侧栏条目。这在正常检索时能跑，但有两种情况会塌：
+
+- **代检索兜底**：模型没调工具、守卫自己补检索重答，片段不在任何工具消息里 → 前端一个来源都拿不到，`[n]` 渲染成裸的方括号文本，点了没反应；
+- **一题内多次检索**：反推的序号按工具消息顺序累加，与守卫最终给答案的编号未必一致，容易串号。
+
+根源是同一个映射被实现了两遍，两边各自理解「第几号」。修法不是让前端更聪明，而是**由后端把权威映射直接交出去**。
+
+### 后端：编号映射随定稿一起返回
+
+| 位置 | 改动 |
+|---|---|
+| `citation_guard.py` 的 `guard_answer` | `meta["citations"]` 每项带 `index` / `filename` / `content`（正文截断 300 字），与注入 `[n]` 用的是同一份 `chunks` |
+| `grounding.py` 的 `enforce_grounding` | 兜底成功分支同样写 `meta["citations"]`。这一处原本缺失，是本轮实测撞出来的缺口 |
+| `langgraph_assistant.py` 的 `guard_output` | 返回 `(定稿文本, guard_meta)`，不再把映射打完日志就丢掉 |
+| `agent_session.py` 的流式收尾 | `final_result` 事件带上 `citations`，浏览器据此渲染 |
+
+`probe_chunks` 本来就给每个片段打好了 `"index": len(chunks) + 1`，`format_context` 也按这个编号喂给模型，所以 `citations` 里的 index 与答案里的 `[n]` 天然对齐。
+
+### 前端：有权威映射就不许自己猜
+
+`extractSources()` 改为：`message.citations` 非空就直接映射成侧栏条目（标题=文件名、副标题「引用片段」、正文=片段原文）；为空时才退回旧的反推逻辑。映射查不到时保持纯文本，宁可不可点，也不点错段。
+
+### 验证（两条路径各一次）
+
+| 提问 | 工具调用 | 角标 | 点开后 |
+|---|---|---|---|
+| B12 登机口在哪个指廊 | 有（`知识库搜索`） | `1` | `flight_mu5121.txt`，正文含「B12（B 指廊，安检后步行约 8 分钟）」 |
+| 充电宝可以托运吗 | **无**（代检索兜底） | `1` | `carryon_restrictions.txt`，正文含「锂电池额定能量不超过 100Wh 可随身携带，不得托运」 |
+
+第二行是本次的关键：工具 0 次、答案仍带引用，以前这种答案的前端完全看不到片段。
+
+### 顺带撞出的一次测试事故：`pytest` 清掉了开发库
+
+验证过程中出现了两次「注册完账号、灌完语料，跑一次测试后用户和分块全部归零」。定位过程：
+
+1. 排除容器重建——`db` 容器连续 28 小时在线，`data_directory` 唯一；
+2. 直接二分：注册后 `restart app`，用户数 1 → 1，重启不清库；
+3. 再跑一次 `pytest`，用户数 1 → **0**，锁定测试。
+
+原因是 `tests/test_migrations.py` 的 `test_downgrade_base` 会执行 `alembic downgrade base`，即 **DROP 全部表**；而它的 skip 条件只判断「库能不能连上」，连上就开跑，跑完再 `upgrade head` 建出空表。对着开发库跑一次 `pytest`，知识库就没了。
+
+修复：只有库名以 `_test` 结尾才允许跑这几条，否则 `skip` 并打印原因。代价是默认全量测试从 `236 passed` 变成 `232 passed, 4 skipped`——这 4 项要单独验：
+
+```bash
+docker exec ai_agent_app_db psql -U postgres -c "create database ai_agent_app_test;"
+cd backend && POSTGRES_DB=ai_agent_app_test python -m pytest tests/test_migrations.py -q
+```
+
+教训写在这里而不是只留在对话里：**破坏性测试的开关要按库名/环境判断，不能只判断「连得上」**。这个坑对任何 clone 下来跑测试的人都成立。
+
+### 本轮遗留
+
+- 引用映射没有持久化，刷新页面后历史消息的 `[n]` 仍是纯文本（见第八节已知限制）；
+- 编号是**本轮召回序号**，跨题同名编号指向不同文件，前端不做跨轮去重；
+- 事故后知识库重新灌入，当前为 **12 个文件 / 12 个分块**（原先 13 个分块，差异来自一个文档多了一个切分点）。第十、十一节的检索与答案评测数字是在 13 分块语料上测得的，引用前若要严格对齐，应重跑一次。

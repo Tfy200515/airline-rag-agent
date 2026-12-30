@@ -243,8 +243,9 @@ class AgentSession:
         # 定稿过一遍与评测同一套守卫，再把结果推给前端。
         if final_output and not state_messages:
             logger.warning("stream guard: values stream produced no messages")
+        guard_meta: dict[str, Any] = {}
         try:
-            guarded = await assistant.guard_output(
+            guarded, guard_meta = await assistant.guard_output(
                 final_output, state_messages, user_message, self.context
             )
         except Exception:
@@ -258,7 +259,16 @@ class AgentSession:
             )
         final_output = guarded
         await self._emit_text(final_output)
-        await send_event(self.websocket, "final_result", {"output": final_output})
+        # citations: 编号 -> 文件名 + 片段正文，前端据此把 [n] 渲染成可点；
+        # 列表为空（拒答、无检索）时前端保持纯文本。
+        await send_event(
+            self.websocket,
+            "final_result",
+            {
+                "output": final_output,
+                "citations": guard_meta.get("citations") or [],
+            },
+        )
         return final_output
 
     async def _emit_text(self, text: str, size: int = 24) -> None:

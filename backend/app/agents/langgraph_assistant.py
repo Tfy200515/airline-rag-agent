@@ -199,7 +199,7 @@ class LangGraphAssistant:
         history: list[dict[str, str]] | None = None,
         context: AgentContext | None = None,
         thread_id: str = "default",
-    ) -> tuple[str, list[Any], AgentContext]:
+    ) -> tuple[str, list[Any], AgentContext, dict[str, Any]]:
         messages = self._convert_history(history)
         messages.append(HumanMessage(content=user_input))
 
@@ -236,11 +236,15 @@ class LangGraphAssistant:
 
         # 代码级引用守卫 + 接地兜底：判定与 stream() 共用 guard_output()，
         # 避免评测链路和生产链路各走一套口径。
-        output = await self.guard_output(output, all_messages, user_input, agent_context)
+        output, guard_meta = await self.guard_output(
+            output, all_messages, user_input, agent_context
+        )
 
         logger.info("Agent run complete. Output length: %d chars", len(output))
 
-        return output, tool_events, agent_context
+        # 第 4 个返回值是守卫星数据：评测用它核对编号映射，
+        # 不算进 tool_events，避免被当成工具调用计数。
+        return output, tool_events, agent_context, guard_meta
 
     async def guard_output(
         self,
@@ -248,10 +252,14 @@ class LangGraphAssistant:
         all_messages: list[Any],
         user_input: str,
         agent_context: AgentContext | None = None,
-    ) -> str:
-        """引用补标 + 无据拒答。run() 与 stream() 共用，两套链路同一口径。"""
+    ) -> tuple[str, dict[str, Any]]:
+        """引用补标 + 无据拒答。run() 与 stream() 共用，两套链路同一口径。
+
+        返回 (定稿文本, guard_meta)。guard_meta["citations"] 给出
+        编号 -> 文件名 + 片段正文的映射，供前端把 [n] 做成可点。
+        """
         if not (output or "").strip():
-            return output
+            return output, {}
 
         from app.agents.citation_guard import (
             guard_answer,
@@ -289,7 +297,7 @@ class LangGraphAssistant:
             len(guard_meta.get("unsupported") or []),
             guard_meta.get("refused", False),
         )
-        return output
+        return output, guard_meta
 
     async def stream(
         self,

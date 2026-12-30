@@ -97,14 +97,19 @@ def judge_negative(spec: dict, answer: str) -> bool:
     return True
 
 
-async def ask(question: str, user_id: str, thread_id: str) -> tuple[str, list]:
+async def ask(
+    question: str, user_id: str, thread_id: str
+) -> tuple[str, list, dict]:
     """跑一轮完整 agent。失败重试一次（应对偶发限流）。"""
     for attempt in (1, 2):
         try:
-            output, tool_events, _ = await run_agent(
+            result = await run_agent(
                 question, [], {"user_id": user_id, "user_name": "evaluation"}, thread_id
             )
-            return output or "", tool_events
+            output = result[0] or ""
+            tool_events = result[1]
+            meta = result[3] if len(result) > 3 and isinstance(result[3], dict) else {}
+            return output, tool_events, meta
         except Exception as exc:  # noqa: BLE001
             print(f"    attempt {attempt} failed: {type(exc).__name__}: {exc}")
             if attempt == 2:
@@ -390,7 +395,7 @@ async def main() -> None:
             async with semaphore:
                 print(f"[{qid:>2}/{len(cases)}] {case['question']}")
                 try:
-                    answer, tool_events = await ask(
+                    answer, tool_events, guard_meta = await ask(
                         case["question"], user_id, f"eval-answer-{qid}"
                     )
                 except Exception as exc:  # noqa: BLE001
@@ -412,6 +417,11 @@ async def main() -> None:
                     }
                     return
             record = build_record(case, answer, tool_events)
+            # 只记编号与文件名，正文不进明细，避免结果文件膨胀。
+            record["citation_map"] = [
+                {"index": c.get("index"), "filename": c.get("filename")}
+                for c in (guard_meta.get("citations") or [])
+            ]
             fresh[qid] = record
             print(f"[{qid:>2}] {case['question']}")
             print_case_result(record)
@@ -424,7 +434,7 @@ async def main() -> None:
                 async with semaphore:
                     print(f"[neg] {negative_spec['question']}")
                     try:
-                        answer, tool_events = await ask(
+                        answer, tool_events, _neg_meta = await ask(
                             negative_spec["question"], user_id, "eval-answer-neg"
                         )
                     except Exception as exc:  # noqa: BLE001

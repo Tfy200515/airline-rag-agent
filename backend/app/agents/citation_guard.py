@@ -319,7 +319,16 @@ def guard_answer(
         "injected": 0,
         "unsupported": [],
         "kept": 0,
-        "citations": [{"index": c["index"], "filename": c["filename"]} for c in chunks],
+        # 编号 -> 文件名 + 片段正文：前端据此把 [n] 渲染成可点，
+        # 查不到映射就保持纯文本，不允许前端自己推算编号对应的文档。
+        "citations": [
+            {
+                "index": c["index"],
+                "filename": c["filename"],
+                "content": (c["content"] or "")[:300],
+            }
+            for c in chunks
+        ],
     }
 
     _debug("chunks=%d best_distance=%s", len(chunks), meta["best_distance"])

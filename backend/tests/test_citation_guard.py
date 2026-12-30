@@ -243,6 +243,20 @@ def test_looks_like_refusal_only_reads_first_sentence():
     assert not looks_like_refusal("MU5121 的登机口是 B12。文档中没有其他航班信息。")
 
 
+def test_meta_citations_carry_content_for_click_through():
+    """前端要把 [n] 做成可点，meta["citations"] 必须带 index/filename/content。"""
+    text, meta = guard_answer(
+        "单件行李不得超过 32 公斤。",
+        [json_msg(BAGGAGE, "baggage_allowance.txt", 0.35)],
+    )
+    assert "[1]" in text
+    cites = meta["citations"]
+    assert len(cites) == 1
+    assert cites[0]["index"] == 1
+    assert cites[0]["filename"] == "baggage_allowance.txt"
+    assert cites[0]["content"].startswith("经济舱旅客免费托运额度为 20 公斤")
+
+
 def test_strip_citations():
     assert strip_citations("文档中没有股票代码[1][2]。") == "文档中没有股票代码。"
     assert strip_citations("没有相关信息") == "没有相关信息"

@@ -1,0 +1,433 @@
+"""Post-generation citation guard.
+
+The prompt asks the model to put a ``[n]`` marker after every factual sentence,
+but in practice it forgets on some sentences and the miss location moves between
+runs, so prompt-level enforcement is not reliable. This module enforces the rule
+in code instead: it re-reads the retrieval results that are already in the
+message list, finds factual sentences that came back without a marker, and
+attaches the marker of the best-matching chunk.
+
+Pure text processing: no model calls, no database access, so it can be reused by
+both the non-streaming ``run()`` path and (later) the streaming session path.
+
+Refusal handling lives here too, but is disabled by default: refusing whenever
+no chunk was retrieved would also refuse questions the knowledge base *can*
+answer whenever the model simply declined to search, so it must be paired with a
+forced re-retrieval pass before it can be switched on.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import logging
+import os
+import re
+from typing import Any, Iterable
+
+logger = logging.getLogger(__name__)
+
+# Turning this on logs every decision at WARNING level, which survives the
+# project's current logging config (root level is effectively WARNING).
+#   docker compose -f docker-compose.dev.yml exec -e CITATION_GUARD_DEBUG=1 app ...
+DEBUG = os.getenv("CITATION_GUARD_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _debug(message: str, *args: Any) -> None:
+    if DEBUG:
+        logger.warning("citation_guard: " + message, *args)
+
+# Cosine distance above which a chunk counts as irrelevant. Validated against
+# the negative samples in eval_kit (0.47 - 0.65); a chunk at 0.50 or closer is
+# treated as usable evidence.
+RELEVANCE_MAX_DISTANCE = 0.50
+
+# Sentences shorter than this are connective text ("另外，", "需要注意的是"),
+# not claims worth a marker.
+MIN_CLAIM_LENGTH = 8
+
+# Minimum fraction of the sentence's character bigrams that must also appear in
+# the chunk before we dare attach that chunk's marker. Below this we leave the
+# sentence alone rather than attach a wrong source.
+MIN_OVERLAP = 0.18
+
+REFUSAL_TEXT = (
+    "抱歉，你上传的文档中没有能回答这个问题的内容。\n\n"
+    "你可以在「知识库」页面上传相关文档后再问我，或者换一种问法描述你要查的内容。"
+)
+
+_CITATION_RE = re.compile(r"\[\d+\]")
+# A piece that is nothing but citation markers, e.g. the "[1]\n" that follows a
+# full stop — models write "……。[1]" far more often than "……[1]。".
+_CITATION_ONLY_RE = re.compile(r"^\s*(?:\[\d+\][\s,，、;；]*)+$")
+_SENTENCE_END = "。！？!?\n；;"
+_UNITS = (
+    "公里", "公斤", "厘米", "小时", "分钟", "周岁", "岁", "元", "天", "个月",
+    "毫升", "倍", "次", "楼", "号", "点", "％", "%", "Wh", "ml",
+)
+_REFUSAL_HINTS = (
+    "没有找到", "未找到", "无法回答", "不在上传的文档", "不在文档中", "没有相关",
+    "无法确定", "文档中没有", "没有提及", "不包含", "无法从文档",
+    "没有公开", "无法从上传的文档", "无法获取", "未涵盖", "查不到",
+)
+# Words that make an overlap match meaningless, because they show up in almost
+# every chunk and in almost every answer.
+_STOP_BIGRAMS = {
+    "航班", "旅客", "可以", "需要", "如果", "以及", "或者", "但是", "这个", "以下",
+    "我们", "你们", "什么", "如何", "怎么", "根据", "文档", "规定", "按照",
+}
+
+
+def is_refusal(text: str) -> bool:
+    """True when the text as a whole is a refusal rather than an answer.
+
+    A refusal *hint* alone is not enough: hallucinated answers often bolt a
+    disclaimer on the end ("……这是通用航空知识，不在上传的文档中"), so the text
+    only counts as a refusal when it carries no checkable claim at all.
+    """
+    if not any(hint in text for hint in _REFUSAL_HINTS):
+        return False
+    return not any(looks_factual(sentence) for sentence in split_sentences(text))
+
+
+def parse_tool_payload(content: Any) -> dict[str, Any] | None:
+    """Decode a tool message payload into a dict.
+
+    ``ToolNode`` serialises a dict return value differently across LangGraph
+    versions: sometimes a JSON string, sometimes ``str(dict)`` with single
+    quotes. Try both, plus the already-decoded case.
+    """
+    if isinstance(content, dict):
+        return content
+    if not isinstance(content, str):
+        return None
+    text = content.strip()
+    if not text.startswith("{"):
+        return None
+    for loader in (json.loads, ast.literal_eval):
+        try:
+            data = loader(text)
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
+def extract_chunks(messages: Iterable[Any]) -> list[dict[str, Any]]:
+    """Collect retrieved chunks from every tool message, in retrieval order.
+
+    Duplicates (the same chunk retrieved twice by two searches) keep only their
+    first occurrence so the numbering the model saw stays valid.
+    """
+    chunks: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+
+    for message in messages:
+        if getattr(message, "type", None) != "tool":
+            continue
+        payload = parse_tool_payload(getattr(message, "content", None))
+        if not payload:
+            continue
+        results = payload.get("results")
+        if not isinstance(results, list):
+            continue
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            body = str(item.get("content") or "").strip()
+            if not body:
+                continue
+            filename = str(
+                item.get("filename") or item.get("file_name") or item.get("source") or "未知文档"
+            )
+            key = (filename, body)
+            if key in seen:
+                continue
+            seen.add(key)
+            distance = item.get("distance")
+            chunks.append(
+                {
+                    "index": len(chunks) + 1,
+                    "filename": filename,
+                    "content": body,
+                    "distance": float(distance) if isinstance(distance, (int, float)) else None,
+                }
+            )
+    return chunks
+
+
+def best_distance(chunks: list[dict[str, Any]]) -> float | None:
+    """Smallest cosine distance among the retrieved chunks, if known."""
+    known = [c["distance"] for c in chunks if c.get("distance") is not None]
+    return min(known) if known else None
+
+
+def has_relevant_chunks(
+    chunks: list[dict[str, Any]],
+    max_distance: float = RELEVANCE_MAX_DISTANCE,
+) -> bool:
+    """True when at least one chunk is close enough to count as evidence."""
+    if not chunks:
+        return False
+    distance = best_distance(chunks)
+    if distance is None:
+        return True
+    return distance <= max_distance
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split keeping the original punctuation so the text can be rejoined as-is.
+
+    A trailing marker group ("……。 [1]") is glued back onto the sentence it
+    belongs to, so a sentence that already ends in a citation is not counted as
+    bare and does not get a second marker.
+    """
+    raw: list[str] = []
+    buffer = ""
+    for char in text:
+        buffer += char
+        if char in _SENTENCE_END:
+            raw.append(buffer)
+            buffer = ""
+    if buffer:
+        raw.append(buffer)
+
+    sentences: list[str] = []
+    for piece in raw:
+        if sentences and _CITATION_ONLY_RE.match(piece):
+            sentences[-1] += piece
+            continue
+        sentences.append(piece)
+    return sentences
+
+
+def looks_factual(sentence: str) -> bool:
+    """Heuristic: does this sentence make a checkable claim?"""
+    core = sentence.strip()
+    if len(core) < MIN_CLAIM_LENGTH:
+        return False
+    if any(char.isdigit() for char in core):
+        return True
+    if re.search(r"[A-Z]{1,3}\d", core):  # flight number, gate, terminal
+        return True
+    if re.search(r"(?<![A-Za-z])[A-Z]{2,}(?![a-z])", core):  # MU, FFP, VIP
+        return True
+    return any(unit in core for unit in _UNITS)
+
+
+def _bigrams(text: str) -> set[str]:
+    cleaned = re.sub(r"[\s\W_]+", "", text)
+    if len(cleaned) < 2:
+        return {cleaned} if cleaned else set()
+    return {cleaned[i : i + 2] for i in range(len(cleaned) - 1)} - _STOP_BIGRAMS
+
+
+def overlap_score(sentence: str, chunk_text: str) -> float:
+    """Share of the sentence's bigrams that also occur in the chunk."""
+    sentence_grams = _bigrams(sentence)
+    if not sentence_grams:
+        return 0.0
+    chunk_grams = _bigrams(chunk_text)
+    if not chunk_grams:
+        return 0.0
+    return len(sentence_grams & chunk_grams) / len(sentence_grams)
+
+
+def best_match(
+    sentence: str,
+    chunks: list[dict[str, Any]],
+) -> tuple[int | None, float]:
+    """Best supporting chunk for this sentence, with its overlap score.
+
+    Distance is deliberately not consulted here: cosine distance says whether a
+    chunk was close in embedding space, which is a weak signal at the sentence
+    level (a right chunk can sit at 0.55 while a wrong one sits at 0.47). What
+    decides attribution is the character-bigram overlap between this sentence
+    and this chunk.
+    """
+    best_index: int | None = None
+    best_score = 0.0
+    for chunk in chunks:
+        score = overlap_score(sentence, str(chunk.get("content") or ""))
+        if score > best_score:
+            best_index = int(chunk["index"])
+            best_score = score
+    return best_index, best_score
+
+
+def insert_marker(sentence: str, index: int) -> str:
+    """Put ``[index]`` just before the sentence's final punctuation."""
+    marker = f"[{index}]"
+    stripped = sentence.rstrip()
+    trailing = sentence[len(stripped) :]
+    for end in _SENTENCE_END:
+        if stripped.endswith(end):
+            return stripped[: -len(end)] + marker + end + trailing
+    return stripped + marker + trailing
+
+
+def enforce_citations(
+    output: str,
+    chunks: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any]]:
+    """Attach markers to factual sentences that came back bare."""
+    meta: dict[str, Any] = {"injected": 0, "unsupported": [], "kept": 0}
+    if not output or not chunks:
+        return output, meta
+
+    rebuilt: list[str] = []
+    for sentence in split_sentences(output):
+        if _CITATION_RE.search(sentence):
+            meta["kept"] += 1
+            rebuilt.append(sentence)
+            continue
+        if not looks_factual(sentence):
+            rebuilt.append(sentence)
+            continue
+        index, score = best_match(sentence, chunks)
+        if index is None or score < MIN_OVERLAP:
+            _debug("skip sentence=%r best_score=%.3f min=%.2f", sentence.strip()[:60], score, MIN_OVERLAP)
+            meta["unsupported"].append(sentence.strip())
+            rebuilt.append(sentence)
+            continue
+        _debug("inject [%d] score=%.3f sentence=%r", index, score, sentence.strip()[:60])
+        rebuilt.append(insert_marker(sentence, index))
+        meta["injected"] += 1
+    return "".join(rebuilt), meta
+
+
+def guard_answer(
+    output: str,
+    messages: Iterable[Any],
+    allow_refusal: bool = False,
+) -> tuple[str, dict[str, Any]]:
+    """Entry point used by the agent run loop.
+
+    Returns the corrected text plus a metadata dict for logging and tests. With
+    ``allow_refusal=False`` (the default) the text is only ever enriched with
+    markers, never replaced — refusing here would also refuse questions the
+    documents do cover, whenever the model chose not to search.
+    """
+    messages = list(messages)
+    chunks = extract_chunks(messages)
+    meta: dict[str, Any] = {
+        "chunks": len(chunks),
+        "best_distance": best_distance(chunks),
+        "relevant": has_relevant_chunks(chunks),
+        "refused": False,
+        "injected": 0,
+        "unsupported": [],
+        "kept": 0,
+        "citations": [{"index": c["index"], "filename": c["filename"]} for c in chunks],
+    }
+
+    _debug("chunks=%d best_distance=%s", len(chunks), meta["best_distance"])
+
+    if allow_refusal and not meta["relevant"] and output.strip() and not is_refusal(output):
+        if any(looks_factual(sentence) for sentence in split_sentences(output)):
+            meta["refused"] = True
+            return REFUSAL_TEXT, meta
+
+    if not chunks:
+        # Nothing was retrieved, so there is no source to point at. Report the
+        # bare factual sentences instead of inventing a marker.
+        _debug("no chunks retrieved; %d bare factual sentence(s)", len(meta["unsupported"]))
+        meta["unsupported"] = [
+            sentence.strip()
+            for sentence in split_sentences(output)
+            if looks_factual(sentence) and not _CITATION_RE.search(sentence)
+        ]
+        return output, meta
+
+    # Chunks exist: attribution is decided per sentence by overlap, not by the
+    # retrieval distance threshold, which is too coarse at sentence level.
+    corrected, citation_meta = enforce_citations(output, chunks)
+    meta.update(citation_meta)
+
+    # 检索确实发生了，但答案里没有一句含事实的话能锚到这 5 个片段上：
+    # 这说明模型拿常识顶了上来（检索到的是无关文档也算这一种）。
+    # 这句判断不看距离、只看词重叠，所以对「不问也答」和「查了不用」同样拦得住。
+    if meta["injected"] == 0 and meta["kept"] == 0 and meta["unsupported"]:
+        logger.warning(
+            "citation_guard: retrieved %d chunk(s) but %d factual sentence(s) anchored to none; refusing",
+            len(chunks),
+            len(meta["unsupported"]),
+        )
+        meta["refused"] = True
+        meta["reason"] = "ungrounded"
+        return REFUSAL_TEXT, meta
+
+    # 检索发生了，但整篇答案没有任何一句能对上片段：说明内容不是来自文档。
+    # 这条不看措辞、不看是否含数字事实，专门拦「客套话式推脱」——
+    # 上一轮的 "股票代码取决于具体航空公司……我无法提供确切的股票代码" 就是靠这条拦。
+    if not meta["refused"]:
+        overlap = max_sentence_overlap(output, chunks)
+        meta["max_overlap"] = overlap
+        if overlap < MIN_OVERLAP:
+            logger.warning(
+                "citation_guard: retrieved %d chunk(s) but whole answer max overlap %.4f < %.2f; refusing",
+                len(chunks),
+                overlap,
+                MIN_OVERLAP,
+            )
+            meta["refused"] = True
+            meta["reason"] = "no_overlap"
+            return REFUSAL_TEXT, meta
+
+    return corrected, meta
+
+
+_REFUSAL_HEAD = re.compile(
+    r"(文档|知识库)[^。！？\n]{0,10}(没有|未提及|未涉及|不包含|未收录|未提供)"
+    r"|没有能回答这个问题|不属于上传文档"
+)
+
+
+def looks_like_refusal(text: str) -> bool:
+    """只看首句是不是拒答口吻。整篇扫关键词会误伤正常答案。"""
+    if not text or not text.strip():
+        return False
+    head = re.split(r"[。！？\n]", text.strip(), maxsplit=1)[0]
+    return bool(_REFUSAL_HEAD.search(head))
+
+
+def strip_citations(text: str) -> str:
+    """拒答不该带引用编号：编号指向单篇文档，支撑不了"全部文档都没有"的结论。"""
+    if not text:
+        return text
+    cleaned = re.sub(r"\[\d+\]", "", text)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def _bigrams(text: str) -> set[str]:
+    compact = re.sub(r"\s+", "", text or "")
+    return {compact[i:i + 2] for i in range(len(compact) - 1)}
+
+
+def max_sentence_overlap(text: str, chunks: list[dict[str, Any]]) -> float:
+    """逐句与片段比对，取全篇最高重叠分。
+
+    与逐句补标用的是同一套字符二元组口径，区别只在于这里对「所有句子」都算，
+    不限于含数字的事实句——客套话和反问式推脱正是从那个缝里漏过去的。
+    """
+    best = 0.0
+    sources = [
+        _bigrams(chunk.get("content") or "")
+        for chunk in chunks
+    ]
+    for sentence in split_sentences(text):
+        target = _bigrams(sentence)
+        if not target:
+            continue
+        for source in sources:
+            if not source:
+                continue
+            score = len(target & source) / len(target)
+            if score > best:
+                best = score
+    return best
+
+

@@ -34,6 +34,7 @@ from app.agents.citation_guard import (
     REFUSAL_TEXT,
     best_distance,
     enforce_citations,
+    has_citation_markers,
     is_refusal,
     looks_factual,
     split_sentences,
@@ -49,6 +50,56 @@ GROUNDING_INSTRUCTION = """系统上一轮没有检索文档就作答了，以�
 2. 每个含具体事实（数字、时间、费用、条件）的句子末尾标注它来自哪一段，例如 [1]；
 3. 如果这些片段不足以回答，就直接说明上传的文档中没有相关内容，不要猜测。
 """
+
+# 「把用户指去文档之外」的措辞：这类答案等于承认知识库里没有，却又把自己摆成
+# 能查外部信息，是最容易骗过「是否声明文档中不包含」判分的形态。
+_EXTERNAL_CHANNEL_HINTS = (
+    "官网",
+    "官方网站",
+    "客服电话",
+    "拨打",
+    "证券交易所",
+    "官方渠道",
+    "自行查询",
+    "去查",
+    "联系航空公司",
+    "咨询航空公司",
+    "航空公司网站",
+)
+# 已经点明信息来源是上传文档的答案不改写：用户已经知道边界在哪。
+_DOC_BOUNDARY_HINTS = (
+    "上传的文档",
+    "上传的",
+    "文档中",
+    "文档里",
+    "知识库",
+    "资料中",
+    "文档不包含",
+)
+
+
+def declares_document_boundary(text: str) -> bool:
+    """答案是否已说明信息来源是上传的文档。"""
+    return any(hint in (text or "") for hint in _DOC_BOUNDARY_HINTS)
+
+
+def redirects_to_external_channel(text: str) -> bool:
+    """答案是否把用户指去官网/客服/交易所这类文档之外的渠道。"""
+    return any(hint in (text or "") for hint in _EXTERNAL_CHANNEL_HINTS)
+
+
+def refuses_deflection(output: str) -> bool:
+    """没有编号、却把用户指去外部渠道、又没声明文档边界的答案应当拒答。
+
+    注意先后顺序：带编号的答案一律放过——它有出处，指向的是文档里的片段；
+    只有在「一条编号都没有」时，才说明这段回答和知识库无关，此时指路外部
+    就等于承认该问题不属于知识库，应当以标准拒答收口。
+    """
+    if has_citation_markers(output):
+        return False
+    if declares_document_boundary(output):
+        return False
+    return redirects_to_external_channel(output)
 
 
 def _to_uuid(raw: Any) -> UUID | None:

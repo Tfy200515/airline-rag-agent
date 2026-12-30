@@ -277,7 +277,9 @@ class LangGraphAssistant:
             return output, {}
 
         from app.agents.citation_guard import (
+            REFUSAL_TEXT,
             guard_answer,
+            has_uncited_concrete_facts,
             looks_like_refusal,
             strip_citations,
         )
@@ -303,6 +305,29 @@ class LangGraphAssistant:
             if stripped != output:
                 logger.warning("guard: refusal answer carried citation markers, stripped")
             output = stripped
+
+        # 最后一道确定性收口：没有任何编号、却把用户指去官网/客服这类文档之外的
+        # 渠道，又没写明「文档中不包含」——这类答案既没承认知识库里没有，又暗示了
+        # 文档之外的能力。它不含事实句，should_refuse 钩不到；实测同一道题两次采样
+        # 会给出两种措辞，提示词层面改不动，只能在出口按形状统一换成标准拒答。
+        from app.agents.grounding import refuses_deflection
+
+        if refuses_deflection(output):
+            logger.warning("guard: answer deflected to external channel without citations, refusing")
+            guard_meta["refused"] = True
+            guard_meta["reason"] = "deflected_to_external"
+            guard_meta.pop("citations", None)
+            output = REFUSAL_TEXT
+
+        # 第二道出口检查：答案里报了具体数字/编号，却一条引用都没有。
+        # 整篇无锚定的闸门靠 looks_factual 认句子，认不出「股票代码是 MU，600115」
+        # 这种没有单位的裸编号；这里用形态判断补上，宁可拒答也不放编造事实出去。
+        if has_uncited_concrete_facts(output) and not looks_like_refusal(output):
+            logger.warning("guard: answer states concrete facts without any citation, refusing")
+            guard_meta["refused"] = True
+            guard_meta["reason"] = "uncited_concrete_facts"
+            guard_meta.pop("citations", None)
+            output = REFUSAL_TEXT
 
         logger.info(
             "Citation guard: chunks=%d best_distance=%s injected=%d unsupported=%d refused=%s",

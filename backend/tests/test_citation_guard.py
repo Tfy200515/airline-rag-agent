@@ -12,6 +12,7 @@ from app.agents.citation_guard import (
     extract_chunks,
     guard_answer,
     has_relevant_chunks,
+    has_uncited_concrete_facts,
     looks_factual,
     looks_like_refusal,
     max_sentence_overlap,
@@ -260,3 +261,21 @@ def test_meta_citations_carry_content_for_click_through():
 def test_strip_citations():
     assert strip_citations("文档中没有股票代码[1][2]。") == "文档中没有股票代码。"
     assert strip_citations("没有相关信息") == "没有相关信息"
+
+
+def test_uncited_concrete_facts_are_detected():
+    """编造裸编号：三位以上数字或独立两位字母，且没有任何 [n]。"""
+    assert has_uncited_concrete_facts("我们公司的股票代码是 MU， A 股代码 600115。")
+    assert has_uncited_concrete_facts("A 股代码为 600115。")
+    # 时间不在此列：08:30 被冒号切成两段两位数字，不该触发这条闸门
+    assert not has_uncited_concrete_facts("该航班 08:30 起飞。")
+
+
+def test_cited_concrete_facts_are_not_flagged():
+    assert not has_uncited_concrete_facts("我们公司的股票代码是 600115[1]。")
+    assert not has_uncited_concrete_facts("该航班 08:30 起飞[2]。")
+
+
+def test_plain_text_without_codes_is_not_flagged():
+    assert not has_uncited_concrete_facts(REFUSAL_TEXT)
+    assert not has_uncited_concrete_facts("你好！我可以帮你查航班、行李和改签政策。")

@@ -14,9 +14,12 @@ import pytest
 from app.agents import citation_guard as cg
 from app.agents.grounding import (
     PROBE_TOP_K,
+    declares_document_boundary,
     enforce_grounding,
     format_context,
     probe_chunks,
+    redirects_to_external_channel,
+    refuses_deflection,
     should_refuse,
 )
 
@@ -262,3 +265,36 @@ def test_empty_probe_leaves_greeting_untouched(stub_retrieval):
     )
     assert out.startswith("你好")
     assert meta["refused"] is False
+
+
+# --- 出口收口：没有编号却把用户指去官网的答案统一拒答 --------------------------
+
+
+def test_deflected_answer_is_refused_shape():
+    """负样本失败那次的形态：无编号 + 指去官网 + 未声明文档边界。"""
+    text = (
+        "我无法提供准确的股票代码信息，因为这需要知道您具体指的是哪家航空公司。"
+        "如果您需要查询特定航空公司的股票代码，建议访问该航空公司的官方网站或证券交易所。"
+    )
+    assert redirects_to_external_channel(text) is True
+    assert declares_document_boundary(text) is False
+    assert refuses_deflection(text) is True
+
+
+def test_answer_with_citation_markers_is_not_refused():
+    """有编号说明有出处，指向文档里的片段，不能改写。"""
+    assert refuses_deflection("MU5121 的登机口是 B12[1]，建议提前 20 分钟到达。") is False
+
+
+def test_boundary_declaration_is_not_rewritten():
+    assert declares_document_boundary(cg.REFUSAL_TEXT) is True
+    assert refuses_deflection(cg.REFUSAL_TEXT) is False
+
+
+def test_clarifying_question_is_not_refused():
+    """要用户补信息、但没指去外部渠道的追问，不该被当成指路。"""
+    assert refuses_deflection("请提供您的航班号或订单号，我再帮您确认。") is False
+
+
+def test_greeting_is_not_refused():
+    assert refuses_deflection("你好！我可以帮你查航班、行李和改签政策。") is False

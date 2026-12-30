@@ -57,6 +57,26 @@ REFUSAL_TEXT = (
 )
 
 _CITATION_RE = re.compile(r"\[\d+\]")
+
+
+def has_citation_markers(text: str) -> bool:
+    """答案里是否已经带 [n] 形式的引用编号。"""
+    return bool(_CITATION_RE.search(text or ""))
+
+# 具体事实的"裸形态"：三位以上数字（股票代码、航班号、金额、时刻），
+# 或独立的两位大写字母（航司代码 MU/CA）。这两类出现在答案里就等于在报事实，
+# 一条 [n] 都没有就说明它没有出处，不能放行。
+# 注意 MU5121 这类连写不算：后面的数字让 [A-Z]{2} 的后视断言失败。
+_CONCRETE_FACT_RE = re.compile(r"\d{3,}|(?<![A-Za-z0-9])[A-Z]{2}(?![A-Za-z0-9])")
+
+
+def has_uncited_concrete_facts(text: str) -> bool:
+    """答案里有没有具体数字/编号，却一条引用编号都没有。"""
+    text = text or ""
+    if has_citation_markers(text):
+        return False
+    return bool(_CONCRETE_FACT_RE.search(text))
+
 # A piece that is nothing but citation markers, e.g. the "[1]\n" that follows a
 # full stop — models write "……。[1]" far more often than "……[1]。".
 _CITATION_ONLY_RE = re.compile(r"^\s*(?:\[\d+\][\s,，、;；]*)+$")

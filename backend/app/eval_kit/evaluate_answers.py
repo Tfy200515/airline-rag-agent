@@ -73,6 +73,11 @@ def judge(case: dict, answer: str) -> dict:
     norm = normalize(answer)
     missing = [f for f in case.get("must_contain", []) if normalize(f) not in norm]
     forbidden = [f for f in case.get("must_not_contain", []) if normalize(f) in norm]
+    # 禁止词有时必须带上下文才成立：Q12 禁的是「无人陪伴儿童的时限写成 24 小时」，
+    # 而同一篇文档里「轮椅需提前 24 小时申请」是真话，不该连带判错。
+    for pattern in case.get("must_not_contain_regex") or []:
+        if re.search(pattern, answer):
+            forbidden.append(pattern)
     return {
         "missing": missing,
         "forbidden_hit": forbidden,

@@ -139,8 +139,9 @@
       "must_contain": [
         "48小时"
       ],
-      "must_not_contain": [
-        "24小时申请"
+      "must_not_contain": [],
+      "must_not_contain_regex": [
+        "无成人(?:陪伴)?儿童[^。\\n]{0,30}24\\s*小时"
       ]
     },
     {

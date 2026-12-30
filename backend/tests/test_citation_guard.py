@@ -375,3 +375,36 @@ def test_no_caveat_when_answer_points_to_external_check():
     )
     assert "文档未按" not in text
     assert "scope_caveat" not in meta
+
+
+def test_no_caveat_when_answer_states_the_dimension_itself():
+    """模型自己写了「文档未区分国内与国际航线」，出口不再叠模板。"""
+    text, meta = guard_answer(
+        "文档按舱位给的额度：经济舱 20 公斤、1 件[1]。文档未区分国内与国际航线，国际线以票面规则为准。",
+        [json_msg(BAGGAGE_TEXT, "baggage_allowance.txt", 0.30)],
+    )
+    assert "文档未按" not in text
+    assert "scope_caveat" not in meta
+
+
+CHANGE_TEXT = "改签手续费（按时间）：起飞前 4 小时以内收取票面价 10% 的改签费"
+CARRYON_TEXT = "随身行李（按舱位）：经济舱 1 件，不超过 7 公斤，尺寸 55×40×20 厘米"
+
+
+def test_overreach_sentence_removed():
+    """「这些规则适用于所有舱位」是模型推论，删掉。"""
+    text, _ = guard_answer(
+        "公务舱改签规则如下：起飞前 4 小时以内收取 10%[1]。\n\n这些规则适用于所有舱位，公务舱也不例外[1]。",
+        [json_msg(CHANGE_TEXT, "change_refund.txt", 0.30)],
+    )
+    assert "适用于所有舱位" not in text
+    assert "10%" in text
+
+
+def test_overreach_kept_for_cabin_internal_scope():
+    """「适用于所有经济舱旅客」讲的是舱位内部，不删。"""
+    text, _ = guard_answer(
+        "经济舱随身行李 1 件、7 公斤、55×40×20 厘米[1]。这是按舱位规定的标准，适用于所有经济舱旅客。",
+        [json_msg(CARRYON_TEXT, "carryon_restrictions.txt", 0.30)],
+    )
+    assert "适用于所有经济舱旅客" in text

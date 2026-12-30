@@ -380,6 +380,10 @@ _BOUNDARY_HINTS = (
 
 
 _BOUNDARY_NEGATIONS = (
+    "未区分",
+    "不区分",
+    "未按",
+    "未说明",
     "未包含",
     "未覆盖",
     "未涉及",
@@ -427,6 +431,35 @@ def _declares_boundary(text: str) -> bool:
     return mentions_doc and negated
 
 
+_OVERREACH_RE = re.compile(
+    r"适用于所有|均适用|也不例外|所有(?:航班|航线|舱位|航站楼|客票|旅客类别)"
+)
+
+
+def strip_overreach_sentences(output: str) -> tuple[str, list[str]]:
+    """删掉「该规则适用于所有航班」这类替文档下的扩大结论。
+
+    只删同时带着限定维度的句子：P2 的「适用于所有经济舱旅客」说明的是舱位内部
+    的覆盖范围，不该删。
+    """
+    if not output or not _OVERREACH_RE.search(output):
+        return output, []
+    labels = [label for term, label in _SCOPE_TERMS if term in output]
+    if not labels:
+        return output, []
+    kept: list[str] = []
+    removed: list[str] = []
+    for sentence in split_sentences(output):
+        if _OVERREACH_RE.search(sentence) and any(term in sentence for term, _ in _SCOPE_TERMS):
+            removed.append(sentence.strip())
+            continue
+        kept.append(sentence)
+    if not removed:
+        return output, []
+    rebuilt = "".join(kept).strip()
+    return (rebuilt or output), removed
+
+
 def append_scope_caveat(
     output: str,
     chunks: list[dict[str, Any]],
@@ -438,6 +471,8 @@ def append_scope_caveat(
     """
     if not output or not output.strip() or not chunks:
         return output, None
+    # 先删「适用于所有航班」式断言：它比漏提示更糟——带编号、读者会当成原文。
+    output, _ = strip_overreach_sentences(output)
     if "文档未按" in output or _declares_boundary(output):
         return output, None
 

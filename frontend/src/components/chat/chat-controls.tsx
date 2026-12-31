@@ -9,6 +9,7 @@ import {
   Check,
   ChevronDown,
   Cpu,
+  Database,
   Settings2,
   Sliders,
 } from "lucide-react";
@@ -18,13 +19,17 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui";
 import { useConversationStore } from "@/stores";
 import { cn } from "@/lib/utils";
 
+import { KBScopePanel } from "./kb-scope-panel";
+
 type ThinkingEffort = "off" | "low" | "medium" | "high";
-type Tab = "model" | "settings";
+type Tab = "model" | "settings" | "knowledge";
 
 interface ChatControlsProps {
   onModelChange?: (model: string | null) => void;
   onTemperatureChange?: (value: number | null) => void;
   onThinkingEffortChange?: (value: "low" | "medium" | "high" | null) => void;
+  /** Persist the chat's knowledge-base scope onto the conversation. */
+  onKnowledgeScopeChange?: (ids: string[]) => void;
 }
 
 const EFFORT_OPTIONS: { label: string; value: ThinkingEffort; hint: string }[] = [
@@ -43,6 +48,7 @@ export function ChatControls({
   onModelChange,
   onTemperatureChange,
   onThinkingEffortChange,
+  onKnowledgeScopeChange,
 }: ChatControlsProps) {
   const [tab, setTab] = useState<Tab>("model");
   const { currentConversationId } = useConversationStore();
@@ -114,6 +120,12 @@ export function ChatControls({
         className="border-border bg-popover relative w-[380px] overflow-hidden rounded-2xl border p-0 shadow-md"
       >
         <div className="border-foreground/10 flex items-center gap-1 border-b p-2">
+          <TabButton
+            icon={Database}
+            label="Knowledge"
+            active={tab === "knowledge"}
+            onClick={() => setTab("knowledge")}
+          />
           {onModelChange && (
             <TabButton
               icon={Cpu}
@@ -133,6 +145,9 @@ export function ChatControls({
         </div>
 
         <div className="max-h-[420px] scrollbar-thin overflow-y-auto p-4">
+          {tab === "knowledge" && (
+            <KBScopePanel onChange={onKnowledgeScopeChange} />
+          )}
           {tab === "model" && (
             <ModelPanel
               models={availableModels}

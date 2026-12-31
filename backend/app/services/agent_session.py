@@ -52,14 +52,74 @@ class AgentSession:
         self._thinking_streamed: bool = False
         self._turn_task: asyncio.Task[None] | None = None
 
-    async def _bind_active_kb_ids(self) -> None:
-        """Load the knowledge-base scope this conversation searches, if any.
+    @staticmethod
+    def _valid_kb_ids(raw: Any) -> list[str]:
+        """Keep only well-formed UUIDs.
 
-        An unset or empty scope means "no restriction": retrieval keeps searching
-        every file the user owns, so existing conversations behave exactly as before.
+        The retrieval query binds these as ``CAST(:kb_i AS uuid)``; a malformed id
+        would turn the whole search into a SQL error, so drop it early instead.
+        """
+        if not isinstance(raw, (list, tuple)):
+            return []
+        out: list[str] = []
+        for item in raw:
+            try:
+                out.append(str(UUID(str(item))))
+            except (ValueError, AttributeError, TypeError):
+                logger.warning("Ignoring malformed knowledge base id: %r", item)
+        return out
+
+    async def _persist_active_kb_ids(self, ids: list[str]) -> None:
+        """Write a first-turn selection onto the conversation row.
+
+        Best effort: if it fails the turn still runs with the in-memory scope, we
+        just log it. Persisting matters because the next turn may send no scope at
+        all, and then the row is the only thing that says what to search.
+        """
+        conv_id = self.current_conversation_id
+        if not conv_id:
+            return
+        try:
+            async with get_db_context() as db:
+                row = await db.execute(select(Conversation).where(Conversation.id == UUID(conv_id)))
+                conversation = row.scalar_one_or_none()
+                if conversation is None:
+                    return
+                conversation.active_knowledge_base_ids = ids
+                db.add(conversation)
+                await db.flush()
+        except Exception as e:
+            logger.warning("Failed to persist active knowledge bases: %s", e)
+
+    async def _bind_active_kb_ids(
+        self,
+        override: list[str] | None = None,
+        persist: bool = False,
+    ) -> None:
+        """Decide which knowledge bases this turn searches.
+
+        Two sources of truth exist and this is where they are reconciled:
+
+        * ``override`` — the client's draft selection, sent with the frame. For the
+          very first turn of a new conversation this is the *only* source, because
+          the row was created moments ago and has no scope yet.
+        * the conversation row — written by ``PATCH /conversations/{id}`` when the
+          user toggles later, and by ``_persist_active_kb_ids`` right below.
+
+        A non-empty ``override`` wins and is written back, so the UI and the row
+        never drift apart. An unset or empty scope means "no restriction": retrieval
+        keeps searching every file the user owns, exactly as before this feature.
         """
         conv_id = self.current_conversation_id
         self.context.pop("active_kb_ids", None)
+
+        requested = self._valid_kb_ids(override)
+        if requested:
+            self.context["active_kb_ids"] = requested
+            if persist:
+                await self._persist_active_kb_ids(requested)
+            return
+
         if not conv_id:
             return
         try:
@@ -166,7 +226,10 @@ class AgentSession:
             # nothing - the prompt or the agent's reply - lands in it.
             await send_event(self.websocket, "error", {"message": e.message})
             return
-        await self._bind_active_kb_ids()
+        await self._bind_active_kb_ids(
+            override=data.get("active_knowledge_base_ids"),
+            persist=newly_created,
+        )
 
         if newly_created and self.current_conversation_id:
             await send_event(

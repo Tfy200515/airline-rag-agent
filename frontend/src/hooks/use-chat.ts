@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { nanoid } from "nanoid";
 import { useWebSocket } from "./use-websocket";
+import { useKBSelectionStore } from "@/stores";
 import { useChatStore, useAuthStore } from "@/stores";
 import type {
   AskUserAnswer,
@@ -407,6 +408,11 @@ export function useChat(options: UseChatOptions = {}) {
         conversation_id: conversationId || null,
       };
       if (fileIds?.length) payload.file_ids = fileIds;
+      // The draft scope rides along so the first turn of a brand-new
+      // conversation already searches the chosen collections: at that
+      // point the row exists but holds no scope yet.
+      const activeKBIds = useKBSelectionStore.getState().activeKBIds;
+      if (activeKBIds.length) payload.active_knowledge_base_ids = activeKBIds;
       if (modelRef.current) payload.model = modelRef.current;
       if (temperatureRef.current !== null) payload.temperature = temperatureRef.current;
       if (thinkingEffortRef.current !== null) payload.thinking_effort = thinkingEffortRef.current;

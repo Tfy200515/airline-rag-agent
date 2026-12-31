@@ -6,3 +6,4 @@ export { useChatSidebarStore } from "./chat-sidebar-store";
 export { useConversationStore } from "./conversation-store";
 export { useFilePreviewStore } from "./file-preview-store";
 export { useSourcesPanelStore } from "./sources-panel-store";
+export { useKBSelectionStore } from "./kb-selection-store";

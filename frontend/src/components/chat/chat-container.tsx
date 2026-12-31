@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { qk } from "@/lib/query-keys";
 import { useChat } from "@/hooks";
 import { ChatControls } from "./chat-controls";
 import { ChatEmptyState } from "./chat-empty-state";
@@ -12,9 +14,9 @@ import { MessageList } from "./message-list";
 import { PendingMessages } from "./pending-messages";
 import { ToolApprovalDialog } from "./tool-approval-dialog";
 import { QuestionPrompt } from "@/components/ui";
-import type { PendingApproval, AskUserQuestion, AskUserAnswer, Decision } from "@/types";
+import type { PendingApproval, AskUserQuestion, AskUserAnswer, Decision, Conversation } from "@/types";
 import { buildAssistantParts } from "@/lib/conversation-to-chat";
-import { useConversationStore, useChatStore } from "@/stores";
+import { useConversationStore, useChatStore, useKBSelectionStore } from "@/stores";
 import { useConversations } from "@/hooks";
 import { useSlashCommands } from "@/hooks";
 
@@ -27,12 +29,35 @@ export function ChatContainer() {
     isLoading: isConversationLoading,
   } = useConversationStore();
   const { addMessage: addChatMessage } = useChatStore();
-  const { fetchConversations } = useConversations();
+  const { fetchConversations, updateActiveKBs } = useConversations();
   const prevConversationIdRef = useRef<string | null | undefined>(undefined);
 
   const handleConversationCreated = useCallback(() => {
     fetchConversations();
   }, [fetchConversations]);
+
+  // Same query key as the sidebar, so this joins the existing cache instead of
+  // firing a second list request. It has to be read here and not inside the
+  // picker: a stale scope is dangerous even when the picker is never opened,
+  // because it is sent with the next message and would overwrite the server's.
+  const { data: conversationList } = useQuery<Conversation[]>({
+    queryKey: qk.conversations.list(),
+    staleTime: 30_000,
+  });
+  const hydrateKBSelection = useKBSelectionStore((s) => s.hydrateFromConversation);
+  useEffect(() => {
+    if (!currentConversationId) return;
+    const row = conversationList?.find((c) => c.id === currentConversationId);
+    if (row) hydrateKBSelection(row.active_knowledge_base_ids);
+  }, [currentConversationId, conversationList, hydrateKBSelection]);
+
+  const handleKnowledgeScopeChange = useCallback(
+    (ids: string[]) => {
+      if (!currentConversationId) return;
+      void updateActiveKBs(currentConversationId, ids);
+    },
+    [currentConversationId, updateActiveKBs],
+  );
 
   const {
     messages,
@@ -198,6 +223,7 @@ export function ChatContainer() {
       onModelChange={setModel}
       onTemperatureChange={setTemperature}
       onThinkingEffortChange={setThinkingEffort}
+      onKnowledgeScopeChange={handleKnowledgeScopeChange}
       onRegenerate={handleRegenerate}
       slashContext={slashContext}
       slashCommands={slashCommands}
@@ -226,6 +252,7 @@ interface ChatUIProps {
     files?: import("@/types").ChatMessageFile[],
   ) => void;
   onModelChange?: (model: string | null) => void;
+  onKnowledgeScopeChange?: (ids: string[]) => void;
   onTemperatureChange?: (temperature: number | null) => void;
   onThinkingEffortChange?: (effort: "low" | "medium" | "high" | null) => void;
   onRegenerate?: (messageId: string) => void;
@@ -249,6 +276,7 @@ function ChatUI({
   isLoadingConversation,
   sendMessage,
   onModelChange,
+  onKnowledgeScopeChange,
   onTemperatureChange,
   onThinkingEffortChange,
   onRegenerate,
@@ -339,6 +367,7 @@ function ChatUI({
                   onModelChange={onModelChange}
                   onTemperatureChange={onTemperatureChange}
                   onThinkingEffortChange={onThinkingEffortChange}
+                  onKnowledgeScopeChange={onKnowledgeScopeChange}
                 />
               </div>
             </div>

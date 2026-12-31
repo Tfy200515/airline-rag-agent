@@ -18,9 +18,13 @@ export interface FileListItem extends FileUploadResponse {
   chunk_count: number;
 }
 
-export async function uploadFile(file: File): Promise<FileUploadResponse> {
+export async function uploadFile(
+  file: File,
+  knowledgeBaseId?: string,
+): Promise<FileUploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
+  if (knowledgeBaseId) formData.append("knowledge_base_id", knowledgeBaseId);
 
   const response = await fetch("/api/files/upload", {
     method: "POST",

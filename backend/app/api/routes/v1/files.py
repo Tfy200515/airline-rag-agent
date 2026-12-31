@@ -3,10 +3,11 @@
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 
 from app.api.deps import CurrentUser, FileUploadSvc
+from app.api.routes.v1.knowledge_bases import KBSvc
 from app.core.exceptions import NotFoundError
 from app.schemas.file import FileInfo, FileListItem, FileUploadResponse
 
@@ -39,9 +40,11 @@ async def list_files(
 async def upload_file(
     file_upload_svc: FileUploadSvc,
     current_user: CurrentUser,
+    kb_svc: KBSvc,
     file: UploadFile = File(...),
+    knowledge_base_id: UUID | None = Form(None),
 ) -> Any:
-    """Upload a file for use in chat."""
+    """Upload a file, into the chosen knowledge base or the user's default one."""
     data = await file.read()
     chat_file = await file_upload_svc.upload(
         user_id=current_user.id,
@@ -49,6 +52,16 @@ async def upload_file(
         filename=file.filename or "unknown",
         content_type=file.content_type,
     )
+    # The file row is created first and then re-pointed: ``resolve_target`` both
+    # validates an explicit id and lazily creates the default base, so a brand-new
+    # user's first upload still lands somewhere the retriever can find it.
+    target = await kb_svc.resolve_target(current_user.id, knowledge_base_id)
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Knowledge base not found"
+        )
+    await kb_svc.move_files(current_user.id, target.id, [chat_file.id])
+
     return FileUploadResponse(
         id=chat_file.id,
         filename=chat_file.filename,

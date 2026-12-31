@@ -69,10 +69,24 @@ class KnowledgeBaseService:
         return _to_read(kb, counts.get(str(kb.id)))
 
     async def delete(self, user_id: UUID, kb_id: UUID) -> bool:
-        """The default base is not deletable: files would lose their home."""
+        """The default base is not deletable: files would lose their home.
+
+        Deleting any other base moves its files back to the default one first, so a
+        stray file never ends up in no collection at all (searchable but invisible).
+        """
         kb = await kb_repo.get_by_id(self.db, user_id=user_id, kb_id=kb_id)
         if kb is None or kb.is_default:
             return False
+        default = await kb_repo.get_default(self.db, user_id=user_id)
+        if default is not None:
+            files = await kb_repo.files_in(self.db, user_id=user_id, kb_id=kb_id)
+            if files:
+                await kb_repo.move_files(
+                    self.db,
+                    user_id=user_id,
+                    kb_id=default.id,
+                    file_ids=[UUID(str(row["id"])) for row in files],
+                )
         await kb_repo.delete(self.db, kb=kb)
         return True
 

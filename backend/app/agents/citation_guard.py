@@ -50,6 +50,10 @@ MIN_CLAIM_LENGTH = 8
 # the chunk before we dare attach that chunk's marker. Below this we leave the
 # sentence alone rather than attach a wrong source.
 MIN_OVERLAP = 0.18
+# 裸句（无编号）想被认定「有出处」的门槛比补标高得多。短列表项靠同主题词
+# 的词面撞车就能到 0.2 以上（「宠物/提前/检疫/许可/申请」全都出现在
+# pet_transport.txt 里），却一个字都不在文档中。
+STRICT_ANCHOR = 0.45
 
 # 与片段近乎逐字重合的句子：即便没有数字和单位、looks_factual 认不出来，
 # 也说明它是复述条款而不是模型自己编的。只用于补标，不参与拒答判定。
@@ -477,6 +481,165 @@ def strip_overreach_sentences(output: str) -> tuple[str, list[str]]:
     return (rebuilt or output), removed
 
 
+# 文档不会写、但模型爱补的「外部规定」类主题词：
+# 宠物去日本补疫苗与检疫、延误险补保额与理赔流程，都是从这里来的。
+_OFF_DOC_TOPICS = (
+    "疫苗",
+    "检疫",
+    "隔离",
+    "签证",
+    "护照",
+    "使领馆",
+    "大使馆",
+    "农林水产省",
+    "海关总署",
+    "保险公司",
+    "理赔",
+    "免赔",
+    "证券交易所",
+    "芯片",
+    "寄生虫",
+    "狂犬",
+    "植入",
+    "输入许可",
+)
+
+# 建议句不是事实断言，一律放过：删掉「建议提前 3 小时到机场」只会让答案更难用。
+_ADVICE_HEAD = re.compile(r"^(建议|请|可以|可|如需|注意|如|若|如果|务必)")
+# 列表项本身就在断言事实，剥掉标记后才判断它是不是建议句。
+_LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+•·]|\d+[.、)]|[（(]\d+[)）])\s*")
+
+
+def _names_absent_topic(sentence: str, chunks: list[dict[str, Any]]) -> str | None:
+    """句子里提到的文档外主题词，在片段里一次都没出现过 → 返回该词。
+
+    撞词不等于有出处：「宠物/提前/检疫/许可」都在 pet_transport.txt 里，
+    靠它们堆出来的「日本农林水产省输入许可」却是文档里没有的。反过来，
+    文档里真有「检疫」时不会误判——判据是「这个词在片段里存不存在」，
+    不是「整句像不像」。
+    """
+    blob = "".join((c.get("content") or "") for c in chunks)
+    for topic in _OFF_DOC_TOPICS:
+        if topic in sentence and topic not in blob:
+            return topic
+    return None
+
+
+_BOUNDARY_AT_HINT = (
+    "建议您查询",
+    "建议您咨询",
+    "建议咨询",
+    "建议联系",
+    "请咨询",
+    "联系客服",
+    "请以",
+    "仅供参考",
+)
+
+
+def _declares_boundary_strict(text: str) -> bool:
+    """宽松版 _declares_boundary 会把陈述句放跑，删句用这一版。
+
+    _declares_boundary 里的「需向 / 另行」是为「需另行向机场查询」这类指路
+    准备的，但它同时命中「入境前需向日本…申请检疫许可」——一句纯陈述。
+    判据复用错位会让编造句被当成诚实免责保护起来，所以这里只认两件事：
+      - 提到文档/以上内容 + 否定词（文档未包含 / 以上内容未覆盖）
+      - 明确把用户往外指（建议您查询 / 请咨询 / 请以…为准 / 仅供参考）
+    """
+    compact = "".join(text.split())
+    if any(hint in compact for hint in _BOUNDARY_AT_HINT):
+        return True
+    mentions_doc = any(word in compact for word in ("文档", "知识库", "资料", "以上内容", "以上要求", "以上信息"))
+    negated = any(word in compact for word in _BOUNDARY_NEGATIONS)
+    return mentions_doc and negated
+
+
+_ORDERED_ITEM_RE = re.compile(r"^(\s*)(\d+)[.、)]\s*")
+
+
+def _tidy_after_drop(text: str) -> str:
+    """删句后的排版收尾：有序列表重编号 + 压缩空行。
+
+    删掉「2. 日本入境要求」整条后，原答案会变成 1. … 3. …，空格也留在原处，
+    读起来像答案坏了。只修排版，不改字。
+    """
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    lines = text.split("\n")
+    counters: dict[str, int] = {}
+    prev_indent: str | None = None
+    for i, line in enumerate(lines):
+        match = _ORDERED_ITEM_RE.match(line)
+        if not match:
+            if line.strip():
+                prev_indent = None
+            continue
+        indent = match.group(1)
+        counters[indent] = counters.get(indent, 0) + 1 if prev_indent == indent else 1
+        lines[i] = f"{indent}{counters[indent]}. " + line[match.end() :]
+        prev_indent = indent
+    return "\n".join(lines)
+
+
+def strip_offdoc_sentences(
+    output: str,
+    chunks: list[dict[str, Any]],
+) -> tuple[str, list[str]]:
+    """删掉「整篇有引用、但这一句既没编号也没出处」的断言句。
+
+    只处理带硬事实的句子（数字/单位/航班号）和文档外主题词句；建议句放过。
+    覆盖不到软性编造（「部分航司另有规定」）与「有编号但引错片段」，见
+    docs/fabrication_cases.md 第五节。
+    """
+    if not output or not output.strip() or not chunks:
+        return output, []
+    kept: list[str] = []
+    dropped: list[str] = []
+    for sentence in split_sentences(output):
+        stripped = sentence.strip()
+        if _CITATION_RE.search(sentence) or len(stripped) < MIN_CLAIM_LENGTH:
+            kept.append(sentence)
+            continue
+        payload = _LIST_MARKER_RE.sub("", stripped)
+        if len(payload) < MIN_CLAIM_LENGTH:
+            kept.append(sentence)
+            continue
+        if _ADVICE_HEAD.match(payload):
+            kept.append(sentence)
+            continue
+        # 自己交代过边界的句子是诚实的免责，删掉它会让答案更像在编。
+        # 这里用严格版：宽松版会把「需向日本…申请」这种陈述当免责放跑。
+        if _declares_boundary_strict(payload):
+            kept.append(sentence)
+            continue
+        absent = _names_absent_topic(payload, chunks)
+        if absent:
+            dropped.append(f"{stripped}  [文档无:{absent}]")
+            continue
+        _, score = best_match(sentence, chunks)
+        # 接近逐字复述的裸句算有出处，不删。
+        if score >= STRICT_ANCHOR:
+            kept.append(sentence)
+            continue
+        # 以冒号结尾的列表项是分类标题（「3. **航空公司规定**：」），
+        # 它下面还挂着子项。删掉会让子项挂到上一项下面，结构错位。
+        if payload.rstrip().endswith(("：", ":")):
+            kept.append(sentence)
+            continue
+        # 列表项剥掉标记后就是一句断言：没编号、又没接近逐字复述，删。
+        if _LIST_MARKER_RE.match(stripped):
+            dropped.append(f"{stripped}  [列表项无出处]")
+            continue
+        if looks_factual(sentence):
+            dropped.append(stripped)
+            continue
+        kept.append(sentence)
+    if not dropped:
+        return output, []
+    rebuilt = _tidy_after_drop("".join(kept).strip())
+    return (rebuilt or output), dropped
+
+
 def append_scope_caveat(
     output: str,
     chunks: list[dict[str, Any]],
@@ -597,6 +760,17 @@ def guard_answer(
 
     # 范围越界不是编造：数字可能有出处，错在替文档补了一个它没写的适用范围。
     # 这类错误 citation_miss_ids 看不见（有引用、也不拒答），只能靠这一句提示。
+    # 句级审核：整篇有引用时的漏网编造。删句比整篇拒答更合适——
+    # 一篇答案里可能九成有出处，拒掉整篇会把有用信息一起扔掉。
+    corrected, dropped = strip_offdoc_sentences(corrected, chunks)
+    if dropped:
+        meta["dropped_sentences"] = dropped
+        logger.warning(
+            "citation_guard: dropped %d off-doc sentence(s) %r",
+            len(dropped),
+            [s[:40] for s in dropped],
+        )
+
     corrected, scope_label = append_scope_caveat(corrected, chunks)
     if scope_label:
         meta["scope_caveat"] = scope_label

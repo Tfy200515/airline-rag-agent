@@ -422,3 +422,113 @@ def test_overreach_with_bare_dimension_removed():
     # 所以这里必须咬住残句本身。
     assert "上述规则" not in text
     assert "文档未区分舱位。" in text
+
+
+PET_TEXT = "宠物运输（国内）\n需使用航空箱，每航班最多 2 只\n需提供 7 日内动物检疫合格证明"
+
+
+def test_offdoc_sentence_dropped():
+    """整篇有引用，中间夹一句无出处的疫苗要求 —— 删句。"""
+    text, meta = guard_answer(
+        "宠物运输要求：需使用航空箱，每航班最多 2 只[1]。\n\n宠物需接种狂犬病疫苗，且接种后需满 3 个月以上。",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "狂犬病疫苗" not in text
+    assert "航空箱" in text
+    assert meta.get("dropped_sentences")
+
+
+def test_offdoc_topic_sentence_dropped_without_digits():
+    """无数字但含外部主题词（输入许可）也要删。"""
+    text, meta = guard_answer(
+        "宠物运输要求：每航班最多 2 只[1]。\n\n外籍宠物须提前向日本农林水产省申请输入许可。",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "农林水产省" not in text
+
+
+def test_advice_sentence_kept():
+    """建议句不是事实断言，保留。"""
+    text, meta = guard_answer(
+        "宠物运输要求：每航班最多 2 只[1]。\n\n建议提前联系航空公司确认宠物运输舱位。",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "建议提前联系" in text
+
+
+def test_topic_absent_dropped_despite_domain_overlap():
+    """撞了一堆同主题词，但「农林水产省」在片段里查无此词 —— 删。"""
+    text, meta = guard_answer(
+        "宠物运输要求：每航班最多 2 只[1]。\n\n宠物需提前在日本农林水产省官网申请检疫许可",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "农林水产省" not in text
+    assert any("文档无" in d for d in meta.get("dropped_sentences", []))
+
+
+def test_topic_present_in_chunk_kept():
+    """「检疫」在片段里确实存在，不能因为出现主题词就删。"""
+    text, meta = guard_answer(
+        "宠物运输要求：每航班最多 2 只[1]。\n\n需提供 7 日内动物检疫合格证明",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "检疫合格证明" in text
+    assert not meta.get("dropped_sentences")
+
+
+def test_boundary_disclaimer_not_dropped():
+    """诚实免责句（自己说了文档里没有）不能被当编造删掉。"""
+    text, meta = guard_answer(
+        "宠物运输要求：每航班最多 2 只[1]。\n\n日本入境检疫要求文档未包含，建议您查询日本农林水产省官网。",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "农林水产省" in text
+
+
+def test_redirect_word_does_not_protect_statement():
+    """「需向日本…申请」是陈述，不是「需另行向…查询」那种指路，不能当免责保护。"""
+    text, meta = guard_answer(
+        "宠物运输要求：每航班最多 2 只[1]。\n\n- 入境前需向日本农林水产省动物检疫所申请检疫许可",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "农林水产省" not in text
+
+
+def test_bullet_without_any_signal_dropped():
+    """无数字、无主题词的列表项同样是断言 —— 删。"""
+    text, meta = guard_answer(
+        "宠物运输要求：每航班最多 2 只[1]。\n\n- 部分情况需进行血清学检测",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "血清学" not in text
+
+
+def test_advice_bullet_kept():
+    """列表里包着的建议句仍然保留。"""
+    text, meta = guard_answer(
+        "宠物运输要求：每航班最多 2 只[1]。\n\n- 建议提前联系航空公司确认宠物舱位",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "建议提前联系" in text
+
+
+def test_tidy_renumbers_list_after_drop():
+    """删掉中间一条列表项后，编号不能留在 1. … 3.。"""
+    text, meta = guard_answer(
+        "宠物运输要求[1]。\n\n1. 需使用航空箱，每航班最多 2 只[1]。\n\n"
+        "2. 需提供 7 日内动物检疫合格证明[1]。\n\n3. 入境前需向日本农林水产省申请检疫许可",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "农林水产省" not in text
+    assert "3. " not in text
+    assert "2. " in text
+    assert "\n\n\n" not in text
+
+
+def test_list_header_with_colon_kept():
+    """分类标题项（冒号结尾）不删，否则子项会挂到错误的父项下。"""
+    text, meta = guard_answer(
+        "宠物运输要求[1]。\n\n1. 需使用航空箱，每航班最多 2 只[1]。\n\n2. **航空公司规定**：\n   - 短鼻犬不予承运[1]",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "航空公司规定" in text

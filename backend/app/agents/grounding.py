@@ -39,6 +39,7 @@ from app.agents.citation_guard import (
     is_refusal,
     looks_factual,
     split_sentences,
+    strip_offdoc_sentences,
 )
 
 logger = logging.getLogger(__name__)
@@ -286,6 +287,17 @@ async def enforce_grounding(
         meta["refused"] = True
         meta["reason"] = "ungrounded"
         return REFUSAL_TEXT, meta
+
+    # 代检索重答这条链路同样要过句级审核：只在 guard_answer 里拦，
+    # 重答出来的编造会绕过那一关（F1 实测就是从这里漏出来的）。
+    corrected, dropped = strip_offdoc_sentences(corrected, chunks)
+    if dropped:
+        meta["dropped_sentences"] = dropped
+        logger.warning(
+            "grounding: dropped %d off-doc sentence(s) %r",
+            len(dropped),
+            [s[:40] for s in dropped],
+        )
 
     corrected, scope_label = append_scope_caveat(corrected, chunks)
     if scope_label:

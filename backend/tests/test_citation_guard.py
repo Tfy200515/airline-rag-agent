@@ -682,7 +682,10 @@ def test_scope_caveat_skipped_when_answer_declares_dimension():
     from app.agents.citation_guard import append_scope_caveat
 
     chunks = [
-        {"index": 1, "content": "随身携带液体每瓶不超过 100 毫升，所有液体容器需装入不超过 1 升的可重复封口透明袋。"}
+        {
+            "index": 1,
+            "content": "随身携带液体每瓶不超过 100 毫升，所有液体容器需装入不超过 1 升的可重复封口透明袋。",
+        }
     ]
     output = "随身携带液体每瓶不超过 100 毫升[1]。\n未区分国内与国际航线。"
     guarded, label = append_scope_caveat(output, chunks)

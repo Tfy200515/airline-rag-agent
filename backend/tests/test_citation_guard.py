@@ -532,3 +532,81 @@ def test_list_header_with_colon_kept():
         [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
     )
     assert "航空公司规定" in text
+
+
+CHECKIN_TEXT = (
+    "值机时间\n国内航班柜台开放：起飞前 3 小时。\n"
+    "国内航班柜台关闭：起飞前 45 分钟。\n国际航班柜台关闭：起飞前 60 分钟。"
+)
+
+
+def test_dimension_gap_t3():
+    """T3：文档有「国际航班关闭」，没有「国际航班开放」 —— 要补提示。"""
+    from app.agents import citation_guard as cg
+
+    out, label = cg.append_dimension_gap_caveat(
+        "国际航班柜台关闭时间是起飞前 60 分钟[1]。",
+        "国际航班值机柜台几点开放",
+        [{"index": 1, "filename": "checkin_rules.txt", "content": CHECKIN_TEXT}],
+    )
+    assert label == "国际航班/开放"
+    assert "没有写「开放」方面的规定" in out
+
+
+def test_dimension_gap_not_triggered_for_domestic():
+    """P1 对照：国内 + 开放，文档写的就是这句 —— 不许加提示。"""
+    from app.agents import citation_guard as cg
+
+    out, label = cg.append_dimension_gap_caveat(
+        "国内航班柜台在起飞前 3 小时开放[1]。",
+        "国内航班值机柜台几点开放",
+        [{"index": 1, "filename": "checkin_rules.txt", "content": CHECKIN_TEXT}],
+    )
+    assert label is None
+    assert "上传文档提到了" not in out
+
+
+def test_dimension_gap_not_triggered_when_doc_silent():
+    """行李额文档根本不提国内/国际：属于「未区分维度」，不在这里插话。"""
+    from app.agents import citation_guard as cg
+
+    out, label = cg.append_dimension_gap_caveat(
+        "经济舱可免费托运 20 公斤[1]。",
+        "国内航班经济舱免费托运多少公斤",
+        [{"index": 1, "filename": "baggage_allowance.txt", "content": "行李额\n经济舱：20 公斤，1 件。\n公务舱：30 公斤，2 件。"}],
+    )
+    assert label is None
+
+
+
+def test_disclaimer_with_tower_word_kept():
+    """「航站楼 / 以…为准」是诚实收口；_UNITS 里的「楼」不该把它判成事实句删掉。"""
+    lounge = "休息室位置：浦东 T1 国内出发 3 楼，B12 登机口对面乘扶梯上行 50 米"
+    text, meta = guard_answer(
+        """休息室位置：浦东 T1 国内出发 3 楼[1]。
+其他航站楼或国际航线的休息室政策可能不同，具体以购票时的规定为准。""",
+        [json_msg(lounge, "lounge_access.txt", 0.30)],
+    )
+    assert "以购票时的规定为准" in text
+
+
+def test_bullet_naming_document_kept():
+    """列表项没编号但写了文档名，算有出处。"""
+    liquid = "液体限制\n每瓶不超过 100 毫升，需装入不超过 1 升的可重复封口透明袋"
+    text, meta = guard_answer(
+        """液体限制：每瓶不超过 100 毫升[1]。
+- 液体限制适用于随身携带，具体规则来自《carryon_restrictions.txt》""",
+        [json_msg(liquid, "carryon_restrictions.txt", 0.30)],
+    )
+    assert "carryon_restrictions.txt" in text
+
+
+def test_bold_header_with_colon_kept():
+    """标题项末尾是 ** 时也要认出它是标题，不能按列表项删。"""
+    text, meta = guard_answer(
+        """宠物运输要求：每航班最多 2 只[1]。
+**补充说明：**
+   - 短鼻犬不予承运[1]""",
+        [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
+    )
+    assert "补充说明" in text

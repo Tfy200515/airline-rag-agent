@@ -549,6 +549,11 @@ def _declares_boundary_strict(text: str) -> bool:
     compact = "".join(text.split())
     if any(hint in compact for hint in _BOUNDARY_AT_HINT):
         return True
+    # 「以…为准 / 可能不同 / 视…而定」是诚实的收口，不是断言。
+    if "为准" in compact:
+        return True
+    if any(hint in compact for hint in ("可能不同", "可能有所", "视情况", "而定")):
+        return True
     mentions_doc = any(word in compact for word in ("文档", "知识库", "资料", "以上内容", "以上要求", "以上信息"))
     negated = any(word in compact for word in _BOUNDARY_NEGATIONS)
     return mentions_doc and negated
@@ -581,6 +586,32 @@ def _tidy_after_drop(text: str) -> str:
     return "\n".join(lines)
 
 
+_STRICT_UNITS = ("公斤", "厘米", "小时", "分钟", "周岁", "毫升", "Wh", "ml")
+
+
+def _strict_factual(text: str) -> bool:
+    """判「该不该删」用的严格版事实句判定。
+
+    全局的 looks_factual 靠 _UNITS 认单位，那张表里有「楼 号 点 次 天」——
+    补标时宽松没问题（宁可多补一个编号），但拿来判「这句没出处就删掉」就过线了：
+    「其他航站楼…以购票时的规定为准」就是被「楼」判成事实句删掉的。
+    """
+    if re.search(r"\d", text):
+        return True
+    if re.search(r"[A-Z]{1,3}\d", text):
+        return True
+    if re.search(r"(?<![A-Za-z])[A-Z]{2,}(?![a-z])", text):
+        return True
+    return any(unit in text for unit in _STRICT_UNITS)
+
+
+def _names_document(text: str, chunks: list[dict[str, Any]]) -> bool:
+    """句子自带文档名就算有出处：正文写「具体规则来自《xxx.txt》」与写 [1] 等效。"""
+    if "《" in text and "》" in text:
+        return True
+    return any((c.get("filename") or "") and (c.get("filename") or "") in text for c in chunks)
+
+
 def strip_offdoc_sentences(
     output: str,
     chunks: list[dict[str, Any]],
@@ -604,6 +635,10 @@ def strip_offdoc_sentences(
         if len(payload) < MIN_CLAIM_LENGTH:
             kept.append(sentence)
             continue
+        # 正文自带文档名，等于带了出处。
+        if _names_document(payload, chunks):
+            kept.append(sentence)
+            continue
         if _ADVICE_HEAD.match(payload):
             kept.append(sentence)
             continue
@@ -623,14 +658,14 @@ def strip_offdoc_sentences(
             continue
         # 以冒号结尾的列表项是分类标题（「3. **航空公司规定**：」），
         # 它下面还挂着子项。删掉会让子项挂到上一项下面，结构错位。
-        if payload.rstrip().endswith(("：", ":")):
+        if payload.rstrip(" *：:").rstrip().endswith(("：", ":")) or payload.rstrip(" *").endswith(("：", ":")):
             kept.append(sentence)
             continue
         # 列表项剥掉标记后就是一句断言：没编号、又没接近逐字复述，删。
         if _LIST_MARKER_RE.match(stripped):
             dropped.append(f"{stripped}  [列表项无出处]")
             continue
-        if looks_factual(sentence):
+        if _strict_factual(payload):
             dropped.append(stripped)
             continue
         kept.append(sentence)
@@ -638,6 +673,116 @@ def strip_offdoc_sentences(
         return output, []
     rebuilt = _tidy_after_drop("".join(kept).strip())
     return (rebuilt or output), dropped
+
+
+# 问题里可能出现的维度词。长的放前面，命中后不再看被它包含的短词。
+_DIMENSION_TERMS = (
+    "超级经济舱",
+    "国际航班",
+    "国内航班",
+    "国际航线",
+    "国内航线",
+    "国际线",
+    "国内线",
+    "经济舱",
+    "公务舱",
+    "头等舱",
+    "航站楼",
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "国际",
+    "国内",
+    "单程",
+    "往返",
+)
+# 问题问的「属性」——决定要在这个维度下找什么，而不是只看维度词在不在。
+# 只用可比对的名词性属性。疑问词（几点 / 多久 / 多少钱 / 几楼）不是属性：
+# 片段里不会写「几点」，拿它去比永远找不到共现，会把每个问题都判成缺口。
+_ATTRIBUTE_WORDS = (
+    "开放",
+    "关闭",
+    "开始",
+    "截止",
+    "结束",
+    "时间",
+    "时长",
+    "费用",
+    "手续费",
+    "收费",
+    "价格",
+    "额度",
+    "限额",
+    "公斤",
+    "岁",
+    "楼层",
+    "位置",
+)
+
+DIM_GAP_TMPL = "\n\n注：上传文档提到了「{dim}」，但没有写「{attr}」方面的规定；上面相关说法请以航空公司公告为准。"
+
+
+def _question_dimensions(question: str) -> list[str]:
+    """按长词优先取维度，命中长词后跳过被它包含的短词。"""
+    picked: list[str] = []
+    for term in _DIMENSION_TERMS:
+        if term not in question:
+            continue
+        if any(term in other or other in term for other in picked):
+            continue
+        picked.append(term)
+    return picked
+
+
+def dimension_gap(question: str, chunks: list[dict[str, Any]]) -> tuple[str, str] | None:
+    """问题问的「维度 × 属性」，文档有没有在同一个句子里给出来。"""
+    question = (question or "").strip()
+    if not question or not chunks:
+        return None
+    dims = _question_dimensions(question)
+    attrs = [w for w in _ATTRIBUTE_WORDS if w in question]
+    if not dims or not attrs:
+        return None
+
+    sentences: list[str] = []
+    for chunk in chunks:
+        sentences.extend(split_sentences(chunk.get("content") or ""))
+    blob = "".join(sentences)
+
+    for dim in dims:
+        # 文档根本没谈这一维：属于「未区分维度」，交给 append_scope_caveat。
+        if dim not in blob:
+            continue
+        for attr in attrs:
+            covered = any(dim in sentence and attr in sentence for sentence in sentences)
+            if not covered:
+                return dim, attr
+    return None
+
+
+def append_dimension_gap_caveat(
+    output: str,
+    question: str,
+    chunks: list[dict[str, Any]],
+) -> tuple[str, str | None]:
+    """文档缺「某维度下的所问属性」时补一句提示，不动答案内容。"""
+    gap = dimension_gap(question, chunks)
+    if not gap:
+        return output, None
+    dim, attr = gap
+    if "上传文档提到了" in (output or ""):
+        return output, None
+    return (output or "").rstrip() + DIM_GAP_TMPL.format(dim=dim, attr=attr), f"{dim}/{attr}"
+
+
+def _last_user_text(messages: Iterable[Any]) -> str:
+    """取最后一条用户消息：维度要拿问题判，不能从答案里反推。"""
+    for message in reversed(list(messages)):
+        if getattr(message, "type", None) in ("human", "user"):
+            content = getattr(message, "content", "")
+            return content if isinstance(content, str) else str(content)
+    return ""
 
 
 def append_scope_caveat(
@@ -775,6 +920,14 @@ def guard_answer(
     if scope_label:
         meta["scope_caveat"] = scope_label
         logger.warning("citation_guard: scope caveat appended (%s)", scope_label)
+
+    # 第二条路：限定词就在片段里，缺的是「该维度下的所问属性」（T3）。
+    # 上一条按答案里的限定词判，判不到这种；这条按问题里的维度 + 属性判。
+    if not scope_label:
+        corrected, gap_label = append_dimension_gap_caveat(corrected, _last_user_text(messages), chunks)
+        if gap_label:
+            meta["dimension_gap"] = gap_label
+            logger.warning("citation_guard: dimension gap caveat appended (%s)", gap_label)
 
     return corrected, meta
 

@@ -435,6 +435,9 @@ _OVERREACH_RE = re.compile(
     r"适用于所有|均适用|也不例外|所有(?:航班|航线|舱位|航站楼|客票|旅客类别)"
 )
 
+# 不带限定词也能确定是「扩大维度」的写法：所有舱位、所有航班……
+_BARE_SCOPE_RE = re.compile(r"所有(?:舱位|航班|航线|航站楼|旅客|客票)")
+
 
 def strip_overreach_sentences(output: str) -> tuple[str, list[str]]:
     """删掉「该规则适用于所有航班」这类替文档下的扩大结论。
@@ -450,10 +453,24 @@ def strip_overreach_sentences(output: str) -> tuple[str, list[str]]:
     kept: list[str] = []
     removed: list[str] = []
     for sentence in split_sentences(output):
-        if _OVERREACH_RE.search(sentence) and any(term in sentence for term, _ in _SCOPE_TERMS):
-            removed.append(sentence.strip())
+        hit = _OVERREACH_RE.search(sentence)
+        # 「所有舱位」这种裸维度也要认：实测漏网句只写了「舱位」，不带「公务」。
+        narrowed = any(term in sentence for term, _ in _SCOPE_TERMS) or _BARE_SCOPE_RE.search(
+            sentence
+        )
+        if not (hit and narrowed):
+            kept.append(sentence)
             continue
-        kept.append(sentence)
+        removed.append(sentence.strip())
+        # 按逗号切小句，只丢命中的那一截，避免留下「文档未区分舱位，上述规则。」这种残句。
+        clauses = [c for c in sentence.split("，") if not _OVERREACH_RE.search(c)]
+        rebuilt = "，".join(clauses).strip().rstrip("，,；;")
+        if rebuilt and not rebuilt.endswith(("。", "！", "？")):
+            rebuilt += "。"
+        if len(rebuilt) >= 6:
+            kept.append(rebuilt)
+    if not removed:
+        return output, []
     if not removed:
         return output, []
     rebuilt = "".join(kept).strip()

@@ -408,3 +408,17 @@ def test_overreach_kept_for_cabin_internal_scope():
         [json_msg(CARRYON_TEXT, "carryon_restrictions.txt", 0.30)],
     )
     assert "适用于所有经济舱旅客" in text
+
+
+def test_overreach_with_bare_dimension_removed():
+    """「上述规则适用于所有舱位」只写「舱位」不带「公务」，也要删。"""
+    text, _ = guard_answer(
+        "公务舱改签手续费：起飞前 4 小时以内收取 10%[1]。\n\n文档未区分舱位，上述规则适用于所有舱位。",
+        [json_msg(CHANGE_TEXT, "change_refund.txt", 0.30)],
+    )
+    assert "适用于所有舱位" not in text
+    assert "文档未区分舱位" in text
+    # 整句删会留下「文档未区分舱位，上述规则。」这种残句，两种实现都能过上一行断言，
+    # 所以这里必须咬住残句本身。
+    assert "上述规则" not in text
+    assert "文档未区分舱位。" in text

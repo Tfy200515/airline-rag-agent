@@ -106,7 +106,12 @@ async def ask(
     question: str, user_id: str, thread_id: str
 ) -> tuple[str, list, dict]:
     """跑一轮完整 agent。失败重试一次（应对偶发限流）。"""
-    for attempt in (1, 2):
+    # 免费档的 TPM 限制按分钟恢复，3 秒一次的退避等于没退。按错误类型分开：
+    # 429 要等到额度窗口过去，其他异常短等即可。
+    rate_limit_waits = (20, 40, 60)
+    other_waits = (5, 10, 15)
+    attempts = 4
+    for attempt in range(1, attempts + 1):
         try:
             result = await run_agent(
                 question, [], {"user_id": user_id, "user_name": "evaluation"}, thread_id
@@ -116,10 +121,14 @@ async def ask(
             meta = result[3] if len(result) > 3 and isinstance(result[3], dict) else {}
             return output, tool_events, meta
         except Exception as exc:  # noqa: BLE001
-            print(f"    attempt {attempt} failed: {type(exc).__name__}: {exc}")
-            if attempt == 2:
+            text = f"{type(exc).__name__}: {exc}"
+            throttled = "429" in text or "TPM" in text or "rate limit" in text.lower()
+            print(f"    attempt {attempt}/{attempts} failed: {text}")
+            if attempt == attempts:
                 raise
-            await asyncio.sleep(3)
+            wait = (rate_limit_waits if throttled else other_waits)[attempt - 1]
+            print(f"    等待 {wait}s 后重试（{'限流' if throttled else '其他异常'}）")
+            await asyncio.sleep(wait)
     return "", []
 
 
@@ -185,6 +194,9 @@ def build_summary(cases, results, negative_record) -> dict:
     return {
         "case_count": total,
         "facts_ok": facts_ok,
+        # 每个数字都要能解释：accuracy 掉了先看这两行，是模型答错还是守卫删多了。
+        "dropped_total": sum(len(r.get("dropped_sentences") or []) for r in results),
+        "dropped_ids": [r["id"] for r in results if r.get("dropped_sentences")],
         "answer_accuracy": round(facts_ok / total, 4) if total else 0.0,
         "citation_rate": round(len(with_citation) / total, 4) if total else 0.0,
         "citation_rate_retrieved": round(len(retrieved_with_citation) / len(retrieved), 4)
@@ -271,7 +283,7 @@ def report(summary: dict, results: list, negative_record: dict | None) -> None:
         print(f"{key:>26}: {value}")
 
 
-def build_record(case: dict, answer: str, tool_events: list) -> dict:
+def build_record(case: dict, answer: str, tool_events: list, guard_meta: dict | None = None) -> dict:
     verdict = judge(case, answer)
     return {
         "id": case["id"],
@@ -284,6 +296,8 @@ def build_record(case: dict, answer: str, tool_events: list) -> dict:
         "citation_count": len(CITATION_RE.findall(answer)),
         "tool_calls": len(tool_events),
         "facts_ok": verdict["facts_ok"],
+        # 句级审核这轮删掉的句子：审计用，掉分时先看这里是不是守卫在动手。
+        "dropped_sentences": list((guard_meta or {}).get("dropped_sentences") or []),
     }
 
 
@@ -421,7 +435,7 @@ async def main() -> None:
                         "error": f"{type(exc).__name__}: {exc}",
                     }
                     return
-            record = build_record(case, answer, tool_events)
+            record = build_record(case, answer, tool_events, guard_meta)
             # 只记编号与文件名，正文不进明细，避免结果文件膨胀。
             record["citation_map"] = [
                 {"index": c.get("index"), "filename": c.get("filename")}

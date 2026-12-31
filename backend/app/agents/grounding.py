@@ -26,6 +26,7 @@ can be tested without a database.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 from uuid import UUID
@@ -260,10 +261,26 @@ async def enforce_grounding(
         ),
     ]
 
-    try:
-        response = await model.ainvoke(messages)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("grounding regeneration failed: %s", exc)
+    # 免费档模型会撞 429。这里一次失败就等于整道题退化成拒答（Q15 实跑），
+    # 所以和评测脚本一样给退避，别让限流污染判据的结论。
+    response = None
+    for attempt in range(1, 4):
+        try:
+            response = await model.ainvoke(messages)
+            break
+        except Exception as exc:  # noqa: BLE001
+            text_exc = f"{type(exc).__name__}: {exc}"
+            throttled = "429" in text_exc or "TPM" in text_exc or "rate limit" in text_exc.lower()
+            logger.warning(
+                "grounding regeneration failed (attempt %d/3, %s): %s",
+                attempt,
+                "throttled" if throttled else "error",
+                exc,
+            )
+            if attempt == 3:
+                return output, meta
+            await asyncio.sleep(15 if throttled and attempt == 1 else 35 if throttled else 5 * attempt)
+    if response is None:
         return output, meta
 
     text = getattr(response, "content", "")

@@ -437,7 +437,12 @@ def _declares_boundary(text: str) -> bool:
 
 _OVERREACH_RE = re.compile(
     r"适用于所有|均适用|也不例外|所有(?:航班|航线|舱位|航站楼|客票|旅客类别)"
+    # 实测漏网：「国际航班的婴儿票同样适用成人票价 10%」——引用齐全、数字正确，
+    # 错在替文档把「按旅客类型写的规则」扩到了「国际航线」。
+    r"|同样适用|一律适用|也适用|亦适用|一并适用"
 )
+# 答案自己已经交代过「这条规则没区分某个维度」时，DIM_GAP 不再补同义注。
+_DIM_DECLARED_NEGATIONS = ("未区分", "未说明", "未包含", "未明确", "未提及", "没有写", "不区分")
 
 # 不带限定词也能确定是「扩大维度」的写法：所有舱位、所有航班……
 _BARE_SCOPE_RE = re.compile(r"所有(?:舱位|航班|航线|航站楼|旅客|客票)")
@@ -773,6 +778,10 @@ def append_dimension_gap_caveat(
     dim, attr = gap
     if "上传文档提到了" in (output or ""):
         return output, None
+    # 答案里已经写了「文档未区分/未说明 + 该维度」，不再补一句同义的注。
+    for sentence in split_sentences(output or ""):
+        if dim in sentence and any(word in sentence for word in _DIM_DECLARED_NEGATIONS):
+            return output, None
     return (output or "").rstrip() + DIM_GAP_TMPL.format(dim=dim, attr=attr), f"{dim}/{attr}"
 
 

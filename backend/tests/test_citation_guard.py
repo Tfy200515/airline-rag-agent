@@ -610,3 +610,28 @@ def test_bold_header_with_colon_kept():
         [json_msg(PET_TEXT, "pet_transport.txt", 0.30)],
     )
     assert "补充说明" in text
+
+
+def test_same_applies_overreach_stripped():
+    """T5 漏网形态：引用齐全、数字正确，错在「同样适用」把规则扩到了国际航线。"""
+    from app.agents import citation_guard as cg
+
+    text, removed = cg.strip_overreach_sentences(
+        "婴儿票 10%，不占座[1]。因此，国际航班的婴儿票同样适用成人公布票价的 10% 这一标准[1]。"
+    )
+    assert "同样适用" not in text
+    assert "10%" in text
+    assert removed
+
+
+def test_dim_gap_skipped_when_answer_declares_dimension():
+    """答案自己说了「文档未区分公务舱与其他舱位」，不再补同义的注。"""
+    from app.agents import citation_guard as cg
+
+    out, label = cg.append_dimension_gap_caveat(
+        "公务舱改签按起飞时间收费[1]。\n\n文档未区分公务舱与其他舱位。",
+        "公务舱旅客改签要收多少手续费",
+        [{"index": 1, "filename": "change_refund.txt", "content": "改签\n公务舱旅客按起飞时间收费。\n起飞前 4 小时以外免费。"}],
+    )
+    assert label is None
+    assert "上传文档提到了" not in out

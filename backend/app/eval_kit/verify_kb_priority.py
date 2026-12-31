@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from uuid import UUID
 
 from sqlalchemy import text
 

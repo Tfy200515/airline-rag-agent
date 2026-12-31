@@ -135,6 +135,10 @@ class ConversationUpdate(BaseSchema):
     title: str | None = Field(default=None, max_length=255)
     is_archived: bool | None = None
     is_demo: bool | None = None
+    # Retrieval scope. An empty list is meaningful ("no restriction") and must be
+    # told apart from "field omitted", which is why the service reads it with
+    # exclude_unset and why this cannot default to None-means-clear.
+    active_knowledge_base_ids: list[UUID] | None = None
 
 
 class ConversationRead(ConversationBase, TimestampSchema):
@@ -144,6 +148,9 @@ class ConversationRead(ConversationBase, TimestampSchema):
     user_id: UUID | None = None
     is_archived: bool = False
     is_demo: bool = False
+    # Echoed back so the client can re-hydrate its picker when a conversation is
+    # opened; without it the frontend silently shows the previous chat's scope.
+    active_knowledge_base_ids: list[str] | None = None
 
 
 class ConversationReadWithMessages(ConversationRead):

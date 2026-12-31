@@ -938,3 +938,60 @@ docker compose -f docker-compose.dev.yml exec app \
 - **`SCOPE_MODE = caveat | refuse` 开关不做**：纯配置改动，随时可补，但 `refuse` 会把「有答案、只是维度不对」的题整条换成拒答，明显牺牲可用性；默认值只能是 `caveat`，那就不如不做。
 
 停止加判据的理由也写在这里：这一轮的实测反复证明，**每加一层判据都会在文档内题上留下误删风险**（第十六节 16.3 那三处就是这么来的），而边际收益在递减。
+
+
+### 16.11 多知识库：从占位到能用（`master`）
+
+`/kb` 这个路由长期是个死常量，`conversations.active_knowledge_base_ids` 是空迁移
+（`0009` 的 docstring 直接写着 `skipped`），`/rag` 页面只有文件级的上传删除。本轮把它
+做成真能用的功能，代价是**横跨数据、检索、接口、交互四层**，任何一层没接上都会表现为
+"有时候生效"。
+
+**数据层。** `0030` 建 `knowledge_bases`（`id/user_id/name/description/is_default`），
+`chat_files` 加 `knowledge_base_id`（`ON DELETE SET NULL`），`conversations` 加
+`active_knowledge_base_ids`（JSONB）。迁移里带**回填**：为每个已有文件的用户建一个
+「默认知识库」，并把他的老文件全部归进去——不做这一步，老数据会变成 `NULL` 孤儿，
+检索时静默漏掉。
+
+**检索层。** 范围不靠参数层层透传，走 `ContextVar`：`AgentSession._bind_active_kb_ids()`
+把范围写进 `self.context["active_kb_ids"]` → `langgraph_assistant` 在两个绑定点
+（流式/非流式）绑进 `current_active_kb_ids` → `search_documents` 读取 →
+`search_similar(kb_ids=...)` 按索引生成占位符拼 `AND cf.knowledge_base_id IN (...)`。
+关键约定：**`None` 或空列表等价于不过滤**。所以范围为空时 SQL 与改动前逐字相同，
+检索评测的六个数字必须一格不动——事后核对确实没动（`recall@1 0.9688`、
+`recall@3/@5 1.0`、`MRR 0.9844`、多跳 `1.0`、负样本 `1.0`）。
+
+**接口层。** 上传接口加可选 `knowledge_base_id`，走 `resolve_target` + `move_files`
+归库，不传则落默认库（新文件不再产生 `NULL`）；删除库时先把库内文件退回默认库再删，
+不留悬空外键。
+
+**交互层。** 这层最容易出错，因为存在**三层状态**：localStorage 草稿
+（`kb-selection-store`）、会话行、WS 报文。规则定为：报文里非空则优先，并在"这一轮
+新建了会话"时写回会话行；否则读会话行。所以"选完库立刻问"与"切回旧会话再问"结果
+一致。切换会话时用 React Query 缓存里的那一行回填草稿——不回填的话，上一个会话的
+选择会被当成当前选择，并在下一句主动覆盖服务端的正确值。
+
+**四个坑，都是实跑才暴露的：**
+
+1. `alembic upgrade head` 静默无效。`docker-compose.dev.yml` 只挂了 `app/` 与 `cli/`，
+   `alembic/` 不在挂载里，容器跑的是镜像内旧副本。解法：`docker compose cp` 到
+   `/app/alembic/versions/` 再 upgrade。这是笔工程债，根治要把 `alembic/` 也挂进去。
+2. 测试假绿。两条范围用例只绑了 KB、没绑 user，`get_current_user_id()` 返回 `None`
+   使工具提前返回，测到的是"提前返回"分支而不是"按库过滤"。
+3. **`null value in column "updated_at"`**——真实 INSERT 直接崩。`0030` 把
+   `updated_at` 写成 `NOT NULL`，而 `TimestampMixin` 是 `nullable=True + onupdate`、
+   没有 Python 侧默认值，ORM 插入时显式送 `None`。300+ 单元测试全绿也没发现，因为
+   它们全跑在 `AsyncMock` 会话上。修法：新增 `0031` 只做 `ALTER ... DROP NOT NULL`，
+   不改已应用的 `0030`。
+4. 锚点缩进判断错，导致补丁 0 命中。改为从函数定义行插入，不碰函数体缩进。
+
+**验收不靠截图，靠三条可复现脚本**（都在 `backend/app/eval_kit/`）：
+
+| 脚本 | 判据 |
+|---|---|
+| `verify_kb_scope.py` | 同一向量查两次：不限定返回 5 个不同文件，限定后只剩库内那一个 |
+| `verify_kb_priority.py` | 会话行置 [A]、报文带 [B]：上下文与库中行都变 [B]，第二句不带报文仍为 [B] |
+| `evaluate_retrieval.py` | 六个指标与改动前完全一致 |
+
+`verify_kb_priority.py` 会自己复原会话行与临时库，可重复跑。`0031` 之后测试为
+`310 passed / 4 skipped`，覆盖率门槛 60（实测 62.53%）。

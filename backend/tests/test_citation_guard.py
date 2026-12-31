@@ -671,3 +671,42 @@ def test_dim_gap_skipped_when_answer_declares_dimension():
     )
     assert label is None
     assert "上传文档提到了" not in out
+
+
+def test_scope_caveat_skipped_when_answer_declares_dimension():
+    """T2 复读：答案自己写了「未区分国内与国际航线。」，不该再补一条同义尾注。
+
+    断言落在「输出逐字未变」上。若只断言「100 毫升还在」，那么
+    「照旧追加尾注」这个错误实现也能通过——复读恰恰是多了一句话。
+    """
+    from app.agents.citation_guard import append_scope_caveat
+
+    chunks = [
+        {"index": 1, "content": "随身携带液体每瓶不超过 100 毫升，所有液体容器需装入不超过 1 升的可重复封口透明袋。"}
+    ]
+    output = "随身携带液体每瓶不超过 100 毫升[1]。\n未区分国内与国际航线。"
+    guarded, label = append_scope_caveat(output, chunks)
+    assert label is None
+    assert guarded == output
+
+
+def test_dangling_lead_clause_dropped_after_items_removed():
+    """T6 悬空引导句：列表项删光后，「通常需办理：」这一截必须跟着消失。
+
+    同时断言前一句「文档未包含…」仍在——只删引导分句，不删整行；
+    如果实现改成删整行，前一句会一起没，第二条断言就会失败。
+    """
+    from app.agents.citation_guard import _tidy_after_drop
+
+    text = (
+        "日本入境手续（文档未覆盖）： 文档未包含日本入境的具体检疫和许可要求。"
+        "根据日本入境规定，通常需办理：\n"
+        "建议：\n"
+        "提前 48 小时向航空公司申请，确认是否承运[1]"
+    )
+    tidied = _tidy_after_drop(text)
+    assert "通常需办理" not in tidied
+    assert "根据日本入境规定" not in tidied
+    assert "文档未包含日本入境" in tidied
+    assert "建议：" in tidied
+    assert "提前 48 小时" in tidied

@@ -628,6 +628,35 @@ def _declares_boundary_strict(text: str) -> bool:
 _ORDERED_ITEM_RE = re.compile(r"^(\s*)(\d+)[.、)]\s*")
 
 
+_DANGLING_LEAD_RE = re.compile(
+    r"[^。！？!?\n]*(?:需办理|需提供|需准备|须办理|应办理|要办理|包括|如下)[：:]\s*$"
+)
+_LIST_START_RE = re.compile(r"^\s*(?:[-*+•]|\d+[.、)])\s*")
+
+
+def _drop_dangling_leads(text: str) -> str:
+    """删掉「承诺了内容却给不出来」的引导分句。
+
+    T6 实跑：列表项全被判无出处删掉，只剩「…通常需办理：」一个冒号悬着，
+    读起来像答案被截断。这里不动判据，只在排版收尾时剪掉空承诺。
+    保守条件：只有当下面既没有列表项、也不是另一个冒号小标题时才剪，
+    避免把「规则如下：」+ 一段正经说明这种正常写法误伤。
+    """
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if not line.rstrip().endswith(("：", ":")):
+            continue
+        nxt = next((ln for ln in lines[i + 1 :] if ln.strip()), "")
+        followed_by_list = bool(_LIST_START_RE.match(nxt))
+        followed_by_heading = bool(nxt.strip()) and nxt.rstrip().endswith(("：", ":"))
+        if followed_by_list or (nxt.strip() and not followed_by_heading):
+            continue
+        trimmed = _DANGLING_LEAD_RE.sub("", line).rstrip()
+        if trimmed != line.rstrip():
+            lines[i] = trimmed
+    return "\n".join(ln for ln in lines if ln.strip() or True)
+
+
 def _tidy_after_drop(text: str) -> str:
     """删句后的排版收尾：有序列表重编号 + 压缩空行。
 
@@ -635,6 +664,8 @@ def _tidy_after_drop(text: str) -> str:
     读起来像答案坏了。只修排版，不改字。
     """
     text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = _drop_dangling_leads(text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     lines = text.split("\n")
     counters: dict[str, int] = {}
@@ -884,6 +915,11 @@ def append_scope_caveat(
 
     for term, label in _SCOPE_TERMS:
         if term in output and term not in pool:
+            # 答案已经点明「未区分/未说明 + 这个维度」时不再补同义的尾注（T2 复读）。
+            # 这句自述常常不带「文档」二字，_declares_boundary 认不出，只能按维度词判。
+            for sentence in split_sentences(output):
+                if term in sentence and any(w in sentence for w in _DIM_DECLARED_NEGATIONS):
+                    return output, None
             return output.rstrip() + SCOPE_CAVEAT_TMPL.format(label=label), label
     return output, None
 

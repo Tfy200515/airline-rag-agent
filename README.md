@@ -995,3 +995,27 @@ docker compose -f docker-compose.dev.yml exec app \
 
 `verify_kb_priority.py` 会自己复原会话行与临时库，可重复跑。`0031` 之后测试为
 `310 passed / 4 skipped`，覆盖率门槛 60（实测 62.53%）。
+
+### 16.12 多知识库：验收收口与两个待补入口
+
+四层落地之后，逐层留下可复现的证据，不靠"看起来能用"：
+
+| 层次 | 验证手段 | 结果 |
+| --- | --- | --- |
+| 建库 / 归库 | `/rag` 左栏 + `prep_kb_demo.py` | 默认知识库 11 文件、机队手册 1 文件 |
+| 检索按库过滤 | 勾「机队手册」问「MU5121 的机型」 | `Sources(1)` 只 `flight_mu5121.txt` |
+| 清空范围 | 问托运行李 + 随身行李限制 | 5 条来源、跨 5 个文件 |
+| 会话内中途勾选 | 点选后直接查库 | `active_knowledge_base_ids = ["<机队手册 id>"]`，`updated_at` 等于点击时刻 |
+
+这条 PATCH 路径一度被误判为"没落库"：面板显示 `SAVED FOR THIS CHAT`、日志有
+`UPDATE conversations SET active_knowle…`，但查出来的行仍是 `[]`。真正原因是查错了
+行——表里同时存在两个会话，被验证的那次点击写的是当前打开的那个
+（`8fc1081e…`），而手上查的是更早的 `4427487d…`。改成按 URL 里的会话 id 查之后，
+值与时间戳都对上。
+
+两个已知缺口（不影响上面的主线）：
+
+- `/rag` 只有"删除"和"上传到本库"，没有"把已有文件移到另一个库"的入口；
+  目前靠 `prep_kb_demo.py` 或 `moveFilesIntoKnowledgeBase` 接口代劳。
+- 后端重启后前端 WebSocket 不重连、也不提示，页面停在 `Thinking...`，
+  需要手动刷新才会重新建立连接。

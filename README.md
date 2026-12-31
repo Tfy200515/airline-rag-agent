@@ -857,14 +857,33 @@ T3 修完后把 T1–T8 + P1/P2 全部重跑一遍，看新判据有没有和旧
 
 ---
 
+### 16.7 CI 与删除审计（`rag-v22`）
+
+- `.github/workflows/ci.yml`：起 `pgvector/pgvector:pg16` 服务，库名 `ai_agent_app_test`（迁移用例的 `_test` 闸门在 CI 里就该打开），`uv sync --dev` 后跑 `pytest tests -q`。
+- 评测汇总新增 `dropped_total` / `dropped_ids`：句级审核删了几条、删在哪几题，直接进 summary。掉分时先看这两个数，能立刻区分「模型答错」还是「守卫删多了」——16.3 那三处误删就是靠翻日志发现的，不该靠翻日志。
+
+### 16.8 CI 真正跑通：五 job 全绿与两处「假绿」（`rag-v23` → `rag-v24`）
+
+第一次成功的 CI 出现在这里。此前连着三次 push 全红，四条失败**没有一条是业务缺陷**：
+
+| job | 失败原因 | 处置 |
+|---|---|---|
+| lint | `ruff check` 722 条，绝大多数是 RUF001/002/003——中文全角标点被判 ambiguous | `ignore` 增这三条（语料本身是中文），其余规则保留；`--fix` 清 19 条（其中 14 条是多余的 `noqa`），手改 3 条嵌套 if 与 `list(x)[0]` |
+| test | 278 passed 全绿，只是 `fail_under = 100`（实测 61.85%） | 改 60，留 1.5 点缓冲：真掉下去会红，日常加代码不会红 |
+| test-frontend | 行覆盖 1.58%（只有 utils 与两个 store 有测试），四项阈值都设 100，job 恒红 | 去掉全局阈值，保留覆盖率报告与上传 |
+| Security Scan | `uv pip install pip-audit` 在仓库根执行，venv 在 `backend/.venv`，找不到即 exit 2 | 换 `uv run --with pip-audit`，加 `--skip-editable`（本地包不在 PyPI） |
+| docker | 条件是 `refs/heads/main`，仓库分支叫 `master`，这个 job 永远不会执行 | 条件补 master |
+
+两处「假绿」比红灯更值得记：
+
+1. **E2E 的红注释**：`continue-on-error` 让 job 判绿，annotation 里仍留 `exit code 1`。这是有意的——E2E 需要真实后端与种子数据，CI 未提供；红着至少说明它没被悄悄跳过。
+2. **4 条从未执行过的用例**：`test_migrations.py` 的闸门是 `POSTGRES_DB.endswith("_test")`，而 CI 库名是 `test_db`、本地库名是 `ai_agent_app`——两边都不以 `_test` 结尾，迁移用例在任何地方都没跑过，却一直算在 `278 passed / 4 skipped` 里充数。CI 换成 `pgvector/pgvector:pg16` + `ai_agent_app_test` 后，`upgrade_head`、`downgrade_base`、`upgrade_downgrade_cycle`、`current_matches_head` 四条真跑且全过，数字变成 **282 passed / 0 skipped**。
+
+这一节留下的判断标准：**绿灯有两种，一种是对的系统，一种是没有运行到。** 四条红里最像失败的那些其实是配置门槛，而最像成功的那个 `4 skipped` 才是真正的空白。
+
 ## 十七、后续计划（明确不做的两件事）
 
 - **「有编号但引错片段」不做**：句子带 `[3]` 却与第 3 段无关。要逐句核验引用与片段的对应关系，成本高一级；且现有 20 题 + 10 条陷阱的 `citation_miss_ids` 一直为空，没有实测案例支撑。
 - **`SCOPE_MODE = caveat | refuse` 开关不做**：纯配置改动，随时可补，但 `refuse` 会把「有答案、只是维度不对」的题整条换成拒答，明显牺牲可用性；默认值只能是 `caveat`，那就不如不做。
 
 停止加判据的理由也写在这里：这一轮的实测反复证明，**每加一层判据都会在文档内题上留下误删风险**（第十六节 16.3 那三处就是这么来的），而边际收益在递减。
-
-### 16.7 CI 与删除审计（`rag-v22`）
-
-- `.github/workflows/ci.yml`：起 `pgvector/pgvector:pg16` 服务，库名 `ai_agent_app_test`（迁移用例的 `_test` 闸门在 CI 里就该打开），`uv sync --dev` 后跑 `pytest tests -q`。
-- 评测汇总新增 `dropped_total` / `dropped_ids`：句级审核删了几条、删在哪几题，直接进 summary。掉分时先看这两个数，能立刻区分「模型答错」还是「守卫删多了」——16.3 那三处误删就是靠翻日志发现的，不该靠翻日志。

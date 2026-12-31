@@ -216,10 +216,10 @@ class AgentSession:
         await send_event(self.websocket, "model_request_start", {})
 
         async for stream_mode, data in assistant.stream(
-                user_message,
-                history=self.conversation_history,
-                context=self.context,
-                thread_id=self.current_conversation_id or "default",
+            user_message,
+            history=self.conversation_history,
+            context=self.context,
+            thread_id=self.current_conversation_id or "default",
         ):
             if stream_mode == "messages":
                 chunk, _metadata = data
@@ -277,7 +277,7 @@ class AgentSession:
     async def _emit_text(self, text: str, size: int = 24) -> None:
         """校验后的定稿按小块推给前端，前端仍按增量渲染。"""
         for i in range(0, len(text), size):
-            await send_event(self.websocket, "text_delta", {"content": text[i:i + size]})
+            await send_event(self.websocket, "text_delta", {"content": text[i : i + size]})
             await asyncio.sleep(0)
 
     @staticmethod
@@ -328,9 +328,8 @@ class AgentSession:
                         text_content += block
                     elif isinstance(block, dict) and block.get("type") == "text":
                         text_content += block.get("text", "")
-            if text_content:
-                if not getattr(self, "_suppress_text_delta", False):
-                    await send_event(self.websocket, "text_delta", {"content": text_content})
+            if text_content and not getattr(self, "_suppress_text_delta", False):
+                await send_event(self.websocket, "text_delta", {"content": text_content})
 
         reasoning_content = self._extract_reasoning(chunk)
         if reasoning_content:

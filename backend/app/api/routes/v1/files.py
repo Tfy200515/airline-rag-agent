@@ -68,7 +68,9 @@ async def delete_file(
     try:
         await file_upload_svc.delete_user_file(file_id, current_user.id)
     except NotFoundError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found") from None
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="File not found"
+        ) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

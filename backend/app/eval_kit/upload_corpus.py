@@ -38,14 +38,14 @@ async def login(client: httpx.AsyncClient) -> str:
                 resp = await client.post(f"{API_BASE}/api/v1/auth/login", data=payload)
             else:
                 resp = await client.post(f"{API_BASE}/api/v1/auth/login", json=payload)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             print(f"login request failed: {exc}")
             continue
         if resp.status_code == 200:
             body = resp.json()
             token = body.get("access_token")
             if token:
-                print(f"login ok ({kind}, {list(payload)[0]})")
+                print(f"login ok ({kind}, {next(iter(payload))})")
                 return token
         else:
             print(f"login {kind} -> {resp.status_code} {resp.text[:120]}")
@@ -70,7 +70,7 @@ async def main() -> None:
                     headers=headers,
                     files={"file": (path.name, content, "text/plain")},
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 failed.append((path.name, f"request error: {exc}"))
                 print(f"[FAIL] {path.name}: request error {exc}")
                 continue

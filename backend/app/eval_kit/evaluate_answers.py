@@ -49,7 +49,7 @@ import asyncpg
 if "/app" not in sys.path:
     sys.path.insert(0, "/app")
 
-from app.agents.langgraph_assistant import run_agent  # noqa: E402
+from app.agents.langgraph_assistant import run_agent
 
 HERE = pathlib.Path(__file__).resolve().parent
 CASES_PATH = HERE / "answers_expected.json"
@@ -102,9 +102,7 @@ def judge_negative(spec: dict, answer: str) -> bool:
     return True
 
 
-async def ask(
-    question: str, user_id: str, thread_id: str
-) -> tuple[str, list, dict]:
+async def ask(question: str, user_id: str, thread_id: str) -> tuple[str, list, dict]:
     """跑一轮完整 agent。失败重试一次（应对偶发限流）。"""
     # 免费档的 TPM 限制按分钟恢复，3 秒一次的退避等于没退。按错误类型分开：
     # 429 要等到额度窗口过去，其他异常短等即可。
@@ -120,7 +118,7 @@ async def ask(
             tool_events = result[1]
             meta = result[3] if len(result) > 3 and isinstance(result[3], dict) else {}
             return output, tool_events, meta
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             text = f"{type(exc).__name__}: {exc}"
             throttled = "429" in text or "TPM" in text or "rate limit" in text.lower()
             print(f"    attempt {attempt}/{attempts} failed: {text}")
@@ -219,9 +217,7 @@ def build_summary(cases, results, negative_record) -> dict:
             and r["citation_count"] == 0
             and r["id"] not in allowed_no_retrieval
         ],
-        "avg_citation_per_answer": round(
-            sum(r["citation_count"] for r in results) / total, 2
-        )
+        "avg_citation_per_answer": round(sum(r["citation_count"] for r in results) / total, 2)
         if total
         else 0.0,
         # 调用失败（超时/异常）的题号：它们计入分母但一定不计入命中，
@@ -283,7 +279,9 @@ def report(summary: dict, results: list, negative_record: dict | None) -> None:
         print(f"{key:>26}: {value}")
 
 
-def build_record(case: dict, answer: str, tool_events: list, guard_meta: dict | None = None) -> dict:
+def build_record(
+    case: dict, answer: str, tool_events: list, guard_meta: dict | None = None
+) -> dict:
     verdict = judge(case, answer)
     return {
         "id": case["id"],
@@ -306,8 +304,7 @@ def print_case_result(record: dict) -> None:
     extra = f" / 缺 {record['missing']}" if record["missing"] else ""
     extra += f" / 错误事实 {record['forbidden_hit']}" if record["forbidden_hit"] else ""
     print(
-        f"    [{mark}] 引用 {record['citation_count']} 处 / "
-        f"工具 {record['tool_calls']} 次{extra}"
+        f"    [{mark}] 引用 {record['citation_count']} 处 / 工具 {record['tool_calls']} 次{extra}"
     )
 
 
@@ -417,7 +414,7 @@ async def main() -> None:
                     answer, tool_events, guard_meta = await ask(
                         case["question"], user_id, f"eval-answer-{qid}"
                     )
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     # 单题失败不中断整批：标 ERROR 继续，其余题照跑，
                     # 否则一题超时会让已经跑完的十几题一起作废。
                     print(f"[{qid:>2}] ERROR {type(exc).__name__}: {exc}")
@@ -449,6 +446,7 @@ async def main() -> None:
         negative_record = None
 
         if run_negative and negative_spec:
+
             async def run_negative_case() -> dict:
                 async with semaphore:
                     print(f"[neg] {negative_spec['question']}")
@@ -456,7 +454,7 @@ async def main() -> None:
                         answer, tool_events, _neg_meta = await ask(
                             negative_spec["question"], user_id, "eval-answer-neg"
                         )
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         print(f"    [ERROR] 负样本调用失败 {type(exc).__name__}: {exc}")
                         return {
                             "question": negative_spec["question"],

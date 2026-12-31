@@ -37,7 +37,7 @@ import asyncpg
 if "/app" not in sys.path:
     sys.path.insert(0, "/app")
 
-from app.agents.langgraph_assistant import run_agent  # noqa: E402
+from app.agents.langgraph_assistant import run_agent
 
 RESULT_PATH = pathlib.Path(os.getenv("PROBE_RESULT_PATH", "/tmp/probe_guard_results.json"))
 RAW_DB_URL = os.getenv(
@@ -116,7 +116,7 @@ async def ask(question: str, user_id: str, tag: str) -> tuple[str, list, dict]:
             tools = result[1] or []
             meta = result[3] if len(result) > 3 and isinstance(result[3], dict) else {}
             return output, tools, meta
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             print(f"  {tag} attempt {attempt} failed: {type(exc).__name__}: {exc}")
             if attempt == 2:
                 raise
@@ -227,7 +227,7 @@ async def main() -> None:
             print(f"  [{case['id']}] {case['q']}")
             try:
                 answer, tools, meta = await ask(case["q"], user_id, case["id"])
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 return {
                     "id": case["id"],
                     "kind": case["kind"],
@@ -254,8 +254,7 @@ async def main() -> None:
         print(f"        回答: {snippet[:160]}")
 
     counts = {
-        k: sum(1 for r in results if r["verdict"] == k)
-        for k in ("PASS", "FAIL", "REVIEW", "ERROR")
+        k: sum(1 for r in results if r["verdict"] == k) for k in ("PASS", "FAIL", "REVIEW", "ERROR")
     }
     print("\n=== 结果 ===")
     print(f"  case_count: {len(results)}")

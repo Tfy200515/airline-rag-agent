@@ -37,7 +37,7 @@ async def search_documents(query: str) -> dict[str, object]:
                 user_id=user_id,
                 top_k=5,
             )
-    except Exception as e:  # noqa: BLE001 - tool must not crash the agent loop
+    except Exception as e:
         logger.warning("search_documents failed: %s", e)
         return {"results": [], "message": f"Search failed: {e}"}
 

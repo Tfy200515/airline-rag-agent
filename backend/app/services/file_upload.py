@@ -166,15 +166,15 @@ class FileUploadService:
         return chat_file
 
     async def create_chat_file(
-            self,
-            *,
-            user_id: Any,
-            filename: str,
-            mime_type: str,
-            size: int,
-            storage_path: str,
-            file_type: str,
-            parsed_content: str | None = None,
+        self,
+        *,
+        user_id: Any,
+        filename: str,
+        mime_type: str,
+        size: int,
+        storage_path: str,
+        file_type: str,
+        parsed_content: str | None = None,
     ) -> ChatFile:
         """Create a new chat file record in the database."""
         chat_file = await chat_file_repo.create(
@@ -202,7 +202,7 @@ class FileUploadService:
                             for content, vector in zip(chunks, vectors)
                         ],
                     )
-            except Exception as e:  # noqa: BLE001 - degrade gracefully on embedding failure
+            except Exception as e:
                 logger.warning("Failed to index document chunks for %s: %s", filename, e)
 
         return chat_file
@@ -224,6 +224,5 @@ class FileUploadService:
         await chat_file_repo.delete_file(self.db, chat_file)
         try:
             await get_file_storage().delete(storage_path)
-        except Exception as e:  # noqa: BLE001 - orphaned bytes are harmless, keep the row gone
+        except Exception as e:
             logger.warning("Failed to delete stored bytes for %s: %s", storage_path, e)
-

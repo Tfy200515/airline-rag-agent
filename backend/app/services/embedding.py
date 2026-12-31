@@ -28,7 +28,9 @@ def _get_embeddings() -> OpenAIEmbeddings:
     return _embeddings
 
 
-def chunk_text(text: str, chunk_size: int = _CHUNK_SIZE, overlap: int = _CHUNK_OVERLAP) -> list[str]:
+def chunk_text(
+    text: str, chunk_size: int = _CHUNK_SIZE, overlap: int = _CHUNK_OVERLAP
+) -> list[str]:
     """Split text into overlapping character chunks.
 
     Empty/whitespace-only chunks are dropped.

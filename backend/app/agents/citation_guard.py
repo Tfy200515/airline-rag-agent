@@ -23,7 +23,8 @@ import json
 import logging
 import os
 import re
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ DEBUG = os.getenv("CITATION_GUARD_DEBUG", "").strip().lower() in {"1", "true", "
 def _debug(message: str, *args: Any) -> None:
     if DEBUG:
         logger.warning("citation_guard: " + message, *args)
+
 
 # Cosine distance above which a chunk counts as irrelevant. Validated against
 # the negative samples in eval_kit (0.47 - 0.65); a chunk at 0.50 or closer is
@@ -71,6 +73,7 @@ def has_citation_markers(text: str) -> bool:
     """答案里是否已经带 [n] 形式的引用编号。"""
     return bool(_CITATION_RE.search(text or ""))
 
+
 # 具体事实的"裸形态"：三位以上数字（股票代码、航班号、金额、时刻），
 # 或独立的两位大写字母（航司代码 MU/CA）。这两类出现在答案里就等于在报事实，
 # 一条 [n] 都没有就说明它没有出处，不能放行。
@@ -85,24 +88,73 @@ def has_uncited_concrete_facts(text: str) -> bool:
         return False
     return bool(_CONCRETE_FACT_RE.search(text))
 
+
 # A piece that is nothing but citation markers, e.g. the "[1]\n" that follows a
 # full stop — models write "……。[1]" far more often than "……[1]。".
 _CITATION_ONLY_RE = re.compile(r"^\s*(?:\[\d+\][\s,，、;；]*)+$")
 _SENTENCE_END = "。！？!?\n；;"
 _UNITS = (
-    "公里", "公斤", "厘米", "小时", "分钟", "周岁", "岁", "元", "天", "个月",
-    "毫升", "倍", "次", "楼", "号", "点", "％", "%", "Wh", "ml",
+    "公里",
+    "公斤",
+    "厘米",
+    "小时",
+    "分钟",
+    "周岁",
+    "岁",
+    "元",
+    "天",
+    "个月",
+    "毫升",
+    "倍",
+    "次",
+    "楼",
+    "号",
+    "点",
+    "％",
+    "%",
+    "Wh",
+    "ml",
 )
 _REFUSAL_HINTS = (
-    "没有找到", "未找到", "无法回答", "不在上传的文档", "不在文档中", "没有相关",
-    "无法确定", "文档中没有", "没有提及", "不包含", "无法从文档",
-    "没有公开", "无法从上传的文档", "无法获取", "未涵盖", "查不到",
+    "没有找到",
+    "未找到",
+    "无法回答",
+    "不在上传的文档",
+    "不在文档中",
+    "没有相关",
+    "无法确定",
+    "文档中没有",
+    "没有提及",
+    "不包含",
+    "无法从文档",
+    "没有公开",
+    "无法从上传的文档",
+    "无法获取",
+    "未涵盖",
+    "查不到",
 )
 # Words that make an overlap match meaningless, because they show up in almost
 # every chunk and in almost every answer.
 _STOP_BIGRAMS = {
-    "航班", "旅客", "可以", "需要", "如果", "以及", "或者", "但是", "这个", "以下",
-    "我们", "你们", "什么", "如何", "怎么", "根据", "文档", "规定", "按照",
+    "航班",
+    "旅客",
+    "可以",
+    "需要",
+    "如果",
+    "以及",
+    "或者",
+    "但是",
+    "这个",
+    "以下",
+    "我们",
+    "你们",
+    "什么",
+    "如何",
+    "怎么",
+    "根据",
+    "文档",
+    "规定",
+    "按照",
 }
 
 
@@ -336,7 +388,12 @@ def enforce_citations(
             continue
         index, score = best_match(sentence, chunks)
         if index is None or score < MIN_OVERLAP:
-            _debug("skip sentence=%r best_score=%.3f min=%.2f", sentence.strip()[:60], score, MIN_OVERLAP)
+            _debug(
+                "skip sentence=%r best_score=%.3f min=%.2f",
+                sentence.strip()[:60],
+                score,
+                MIN_OVERLAP,
+            )
             meta["unsupported"].append(sentence.strip())
             rebuilt.append(sentence)
             continue
@@ -360,7 +417,9 @@ _SCOPE_TERMS = (
     ("延误险", "延误险"),
 )
 
-SCOPE_CAVEAT_TMPL = "\n\n注：以上内容引自上传文档，文档未按「{label}」区分适用范围，具体以购票时的规则为准。"
+SCOPE_CAVEAT_TMPL = (
+    "\n\n注：以上内容引自上传文档，文档未按「{label}」区分适用范围，具体以购票时的规则为准。"
+)
 
 
 # 与 grounding._DOC_BOUNDARY_HINTS 同口径，但这里自带一份：
@@ -559,7 +618,9 @@ def _declares_boundary_strict(text: str) -> bool:
         return True
     if any(hint in compact for hint in ("可能不同", "可能有所", "视情况", "而定")):
         return True
-    mentions_doc = any(word in compact for word in ("文档", "知识库", "资料", "以上内容", "以上要求", "以上信息"))
+    mentions_doc = any(
+        word in compact for word in ("文档", "知识库", "资料", "以上内容", "以上要求", "以上信息")
+    )
     negated = any(word in compact for word in _BOUNDARY_NEGATIONS)
     return mentions_doc and negated
 
@@ -663,7 +724,9 @@ def strip_offdoc_sentences(
             continue
         # 以冒号结尾的列表项是分类标题（「3. **航空公司规定**：」），
         # 它下面还挂着子项。删掉会让子项挂到上一项下面，结构错位。
-        if payload.rstrip(" *：:").rstrip().endswith(("：", ":")) or payload.rstrip(" *").endswith(("：", ":")):
+        if payload.rstrip(" *：:").rstrip().endswith(("：", ":")) or payload.rstrip(" *").endswith(
+            ("：", ":")
+        ):
             kept.append(sentence)
             continue
         # 列表项剥掉标记后就是一句断言：没编号、又没接近逐字复述，删。
@@ -861,10 +924,15 @@ def guard_answer(
 
     _debug("chunks=%d best_distance=%s", len(chunks), meta["best_distance"])
 
-    if allow_refusal and not meta["relevant"] and output.strip() and not is_refusal(output):
-        if any(looks_factual(sentence) for sentence in split_sentences(output)):
-            meta["refused"] = True
-            return REFUSAL_TEXT, meta
+    if (
+        allow_refusal
+        and not meta["relevant"]
+        and output.strip()
+        and not is_refusal(output)
+        and any(looks_factual(sentence) for sentence in split_sentences(output))
+    ):
+        meta["refused"] = True
+        return REFUSAL_TEXT, meta
 
     if not chunks:
         # Nothing was retrieved, so there is no source to point at. Report the
@@ -933,7 +1001,9 @@ def guard_answer(
     # 第二条路：限定词就在片段里，缺的是「该维度下的所问属性」（T3）。
     # 上一条按答案里的限定词判，判不到这种；这条按问题里的维度 + 属性判。
     if not scope_label:
-        corrected, gap_label = append_dimension_gap_caveat(corrected, _last_user_text(messages), chunks)
+        corrected, gap_label = append_dimension_gap_caveat(
+            corrected, _last_user_text(messages), chunks
+        )
         if gap_label:
             meta["dimension_gap"] = gap_label
             logger.warning("citation_guard: dimension gap caveat appended (%s)", gap_label)
@@ -967,7 +1037,7 @@ def strip_citations(text: str) -> str:
 
 def _bigrams(text: str) -> set[str]:
     compact = re.sub(r"\s+", "", text or "")
-    return {compact[i:i + 2] for i in range(len(compact) - 1)}
+    return {compact[i : i + 2] for i in range(len(compact) - 1)}
 
 
 def max_sentence_overlap(text: str, chunks: list[dict[str, Any]]) -> float:
@@ -977,10 +1047,7 @@ def max_sentence_overlap(text: str, chunks: list[dict[str, Any]]) -> float:
     不限于含数字的事实句——客套话和反问式推脱正是从那个缝里漏过去的。
     """
     best = 0.0
-    sources = [
-        _bigrams(chunk.get("content") or "")
-        for chunk in chunks
-    ]
+    sources = [_bigrams(chunk.get("content") or "") for chunk in chunks]
     for sentence in split_sentences(text):
         target = _bigrams(sentence)
         if not target:
@@ -992,5 +1059,3 @@ def max_sentence_overlap(text: str, chunks: list[dict[str, Any]]) -> float:
             if score > best:
                 best = score
     return best
-
-

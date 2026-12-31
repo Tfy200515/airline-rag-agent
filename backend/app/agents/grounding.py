@@ -149,7 +149,7 @@ async def probe_chunks(
                 user_id=parsed_id,
                 top_k=top_k,
             )
-    except Exception as exc:  # noqa: BLE001 - never break the turn over the probe
+    except Exception as exc:
         logger.warning("grounding probe failed: %s", exc)
         return []
 
@@ -235,9 +235,7 @@ async def enforce_grounding(
             meta["refused"] = True
             meta["reason"] = "probe_empty"
             meta["unsupported"] = [
-                sentence.strip()
-                for sentence in split_sentences(output)
-                if looks_factual(sentence)
+                sentence.strip() for sentence in split_sentences(output) if looks_factual(sentence)
             ]
             return REFUSAL_TEXT, meta
         logger.warning("grounding: probe=0, answer left untouched")
@@ -268,7 +266,7 @@ async def enforce_grounding(
         try:
             response = await model.ainvoke(messages)
             break
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             text_exc = f"{type(exc).__name__}: {exc}"
             throttled = "429" in text_exc or "TPM" in text_exc or "rate limit" in text_exc.lower()
             logger.warning(
@@ -279,7 +277,9 @@ async def enforce_grounding(
             )
             if attempt == 3:
                 return output, meta
-            await asyncio.sleep(15 if throttled and attempt == 1 else 35 if throttled else 5 * attempt)
+            await asyncio.sleep(
+                15 if throttled and attempt == 1 else 35 if throttled else 5 * attempt
+            )
     if response is None:
         return output, meta
 

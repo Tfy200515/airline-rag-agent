@@ -13,7 +13,8 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.managed import RemainingSteps
 from langgraph.prebuilt import ToolNode
-from openai import APITimeoutError, RateLimitError as OpenAIRateLimitError
+from openai import APITimeoutError
+from openai import RateLimitError as OpenAIRateLimitError
 
 from app.agents.context import reset_current_user_id, set_current_user_id
 from app.agents.prompts import get_system_prompt_with_rag
@@ -148,8 +149,12 @@ class LangGraphAssistant:
                 if attempt == max_retries:
                     raise
                 wait = backoff_seconds[attempt]
-                logger.warning("Chat model 429 rate limited, retrying in %ss (attempt %d/%d)", wait, attempt + 1,
-                               max_retries)
+                logger.warning(
+                    "Chat model 429 rate limited, retrying in %ss (attempt %d/%d)",
+                    wait,
+                    attempt + 1,
+                    max_retries,
+                )
                 await asyncio.sleep(wait)
 
         logger.info(
@@ -327,7 +332,9 @@ class LangGraphAssistant:
         from app.agents.grounding import refuses_deflection
 
         if refuses_deflection(output):
-            logger.warning("guard: answer deflected to external channel without citations, refusing")
+            logger.warning(
+                "guard: answer deflected to external channel without citations, refusing"
+            )
             guard_meta["refused"] = True
             guard_meta["reason"] = "deflected_to_external"
             guard_meta.pop("citations", None)

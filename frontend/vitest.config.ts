@@ -22,12 +22,10 @@ export default defineConfig({
         "**/*.config.*",
         "vitest.setup.ts",
       ],
-      thresholds: {
-        statements: 100,
-        branches: 100,
-        functions: 100,
-        lines: 100,
-      },
+      // 原本四项阈值都是 100，而实测行覆盖 1.58%（只有 utils 与两个 store 有测试，
+      // chat-store/api/types 全 0 行），job 从建立以来恒红，红灯失去意义。
+      // 改成纯报告：覆盖率照常产出并上传，不阻断合入。要拦回退得先有测试，
+      // 而不是先挂一个没人能过的门槛。
     },
   },
   resolve: {

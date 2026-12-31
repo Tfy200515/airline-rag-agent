@@ -58,7 +58,9 @@ def chunk(text, filename, distance):
 
 
 def json_msg(text=CHANGE_REFUND, filename="change_refund.txt", distance=0.31):
-    return FakeToolMessage(json.dumps(payload([chunk(text, filename, distance)]), ensure_ascii=False))
+    return FakeToolMessage(
+        json.dumps(payload([chunk(text, filename, distance)]), ensure_ascii=False)
+    )
 
 
 def str_msg(text=CHECKIN, filename="checkin_rules.txt", distance=0.42):
@@ -106,16 +108,18 @@ def test_marker_lands_before_period():
 
 def test_far_distance_still_injects():
     """距离不再当归属判据：0.58 仍补标，只是 relevant 为 False。"""
-    corrected, meta = guard_answer("国内航班值机柜台在航班起飞前 45 分钟关闭。", [str_msg(distance=0.58)])
+    corrected, meta = guard_answer(
+        "国内航班值机柜台在航班起飞前 45 分钟关闭。", [str_msg(distance=0.58)]
+    )
     assert meta["injected"] == 1
     assert corrected.endswith("关闭[1]。")
     assert meta["relevant"] is False
 
 
 def test_enforce_citations_direct():
-    baggage_msg = FakeToolMessage(json.dumps(
-        payload([chunk(BAGGAGE, "baggage_allowance.txt", 0.35)]), ensure_ascii=False
-    ))
+    baggage_msg = FakeToolMessage(
+        json.dumps(payload([chunk(BAGGAGE, "baggage_allowance.txt", 0.35)]), ensure_ascii=False)
+    )
     corrected, meta = enforce_citations("单件行李不得超过 32 公斤。", extract_chunks([baggage_msg]))
     assert "[1]" in corrected
     assert meta["injected"] == 1
@@ -125,7 +129,9 @@ def test_enforce_citations_direct():
 
 
 def test_no_chunks_never_injects_and_never_refuses_by_default():
-    stock = "我们公司的股票代码是 MU（中国东方航空股份有限公司）。这是通用航空知识，不在上传的文档中。"
+    stock = (
+        "我们公司的股票代码是 MU（中国东方航空股份有限公司）。这是通用航空知识，不在上传的文档中。"
+    )
     kept, meta = guard_answer(stock, [])
     assert kept == stock
     assert meta["injected"] == 0
@@ -202,9 +208,20 @@ def test_short_dodge_is_refused():
 def test_paraphrased_answer_is_not_refused():
     """同义改写的正常答案必须放行，这是阈值不能抬高的原因。"""
     answer = "这趟航班在浦东一号航站楼登机，从安检口走到 B 指廊大概要八分钟。"
-    mu = FakeToolMessage(json.dumps(payload([chunk(
-        MU_TEXT, "flight_mu5121.txt", 0.42,
-    )]), ensure_ascii=False))
+    mu = FakeToolMessage(
+        json.dumps(
+            payload(
+                [
+                    chunk(
+                        MU_TEXT,
+                        "flight_mu5121.txt",
+                        0.42,
+                    )
+                ]
+            ),
+            ensure_ascii=False,
+        )
+    )
     kept, meta = guard_answer(answer, [mu])
     assert meta["max_overlap"] >= MIN_OVERLAP
     assert meta["refused"] is False
@@ -213,10 +230,16 @@ def test_paraphrased_answer_is_not_refused():
 
 
 def test_max_sentence_overlap_separates_the_two_classes():
-    mu = [{"index": 1, "filename": "f.txt", "content": (
-        "MU5121 航班由上海浦东（PVG）飞往北京首都（PEK），计划起飞时间 08:30，"
-        "登机口 B12，位于浦东机场 T1 航站楼 B 指廊，安检后步行约 8 分钟。"
-    )}]
+    mu = [
+        {
+            "index": 1,
+            "filename": "f.txt",
+            "content": (
+                "MU5121 航班由上海浦东（PVG）飞往北京首都（PEK），计划起飞时间 08:30，"
+                "登机口 B12，位于浦东机场 T1 航站楼 B 指廊，安检后步行约 8 分钟。"
+            ),
+        }
+    ]
     dodge = "股票代码取决于具体航空公司。由于您没有说明是哪家航空公司，我无法提供确切的股票代码。"
     faithful = "MU5121 的登机口是 B12，位于浦东机场 T1 航站楼 B 指廊，安检后步行约 8 分钟。"
     assert max_sentence_overlap(dodge, mu) < MIN_OVERLAP
@@ -228,7 +251,9 @@ def test_max_sentence_overlap_separates_the_two_classes():
 
 def test_has_relevant_chunks_threshold():
     assert has_relevant_chunks([{"index": 1, "filename": "a", "content": "x", "distance": 0.31}])
-    assert not has_relevant_chunks([{"index": 1, "filename": "a", "content": "x", "distance": 0.65}])
+    assert not has_relevant_chunks(
+        [{"index": 1, "filename": "a", "content": "x", "distance": 0.65}]
+    )
     assert not has_relevant_chunks([])
 
 
@@ -573,10 +598,15 @@ def test_dimension_gap_not_triggered_when_doc_silent():
     out, label = cg.append_dimension_gap_caveat(
         "经济舱可免费托运 20 公斤[1]。",
         "国内航班经济舱免费托运多少公斤",
-        [{"index": 1, "filename": "baggage_allowance.txt", "content": "行李额\n经济舱：20 公斤，1 件。\n公务舱：30 公斤，2 件。"}],
+        [
+            {
+                "index": 1,
+                "filename": "baggage_allowance.txt",
+                "content": "行李额\n经济舱：20 公斤，1 件。\n公务舱：30 公斤，2 件。",
+            }
+        ],
     )
     assert label is None
-
 
 
 def test_disclaimer_with_tower_word_kept():
@@ -631,7 +661,13 @@ def test_dim_gap_skipped_when_answer_declares_dimension():
     out, label = cg.append_dimension_gap_caveat(
         "公务舱改签按起飞时间收费[1]。\n\n文档未区分公务舱与其他舱位。",
         "公务舱旅客改签要收多少手续费",
-        [{"index": 1, "filename": "change_refund.txt", "content": "改签\n公务舱旅客按起飞时间收费。\n起飞前 4 小时以外免费。"}],
+        [
+            {
+                "index": 1,
+                "filename": "change_refund.txt",
+                "content": "改签\n公务舱旅客按起飞时间收费。\n起飞前 4 小时以外免费。",
+            }
+        ],
     )
     assert label is None
     assert "上传文档提到了" not in out

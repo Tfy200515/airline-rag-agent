@@ -72,4 +72,3 @@ def setup_logging() -> None:
     root_logger.setLevel(logging.DEBUG)
     if not any(isinstance(f, PiiRedactionFilter) for f in root_logger.filters):
         root_logger.addFilter(PiiRedactionFilter())
-

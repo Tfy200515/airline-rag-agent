@@ -36,7 +36,9 @@ def _timeout_error():
 def _rate_limit_error():
     return RateLimitError(
         "429 Too Many Requests",
-        response=httpx.Response(429, request=httpx.Request("POST", "http://model.local/v1/chat/completions")),
+        response=httpx.Response(
+            429, request=httpx.Request("POST", "http://model.local/v1/chat/completions")
+        ),
         body=None,
     )
 

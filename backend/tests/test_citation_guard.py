@@ -713,3 +713,84 @@ def test_dangling_lead_clause_dropped_after_items_removed():
     assert "文档未包含日本入境" in tidied
     assert "建议：" in tidied
     assert "提前 48 小时" in tidied
+
+
+def test_dangling_lead_dropped_when_next_line_is_advice():
+    """T6 第二轮：引导句下面挂的是建议，不是条目，仍要剪掉那截承诺。
+
+    断言分两头：承诺句消失（否则就是原样复现缺陷），同时「文档未覆盖」那一句
+    和后面的建议都还在（否则实现变成顺手删了有用内容）。
+    """
+    from app.agents.citation_guard import _tidy_after_drop
+
+    text = (
+        "日本入境手续： 文档未覆盖日本入境的具体手续[1]。"
+        "根据一般规定，日本入境宠物需办理：\n"
+        "建议提前联系日本驻华使领馆或相关机构获取最新入境要求，并确认航空公司是否承运该品种宠物。"
+    )
+    tidied = _tidy_after_drop(text)
+    assert "需办理" not in tidied
+    assert "根据一般规定" not in tidied
+    assert "文档未覆盖日本入境" in tidied
+    assert "建议提前联系日本驻华使领馆" in tidied
+
+
+def test_dangling_cleanup_runs_without_any_sentence_dropped():
+    """没删掉任何句子时，排版收尾也必须执行。
+
+    这条用例专门盯「if not dropped: return output, []」那个早退：
+    实现若仍在 dropped 为空时直返，悬空引导句会原样留下，第一条断言失败。
+    """
+    from app.agents.citation_guard import strip_offdoc_sentences
+
+    chunks = [{"index": 1, "content": "宠物运输需使用符合规定的航空箱，每航班最多承运 2 只。"}]
+    output = "特殊旅客需准备：\n建议提前 48 小时联系客服确认[1]。"
+    guarded, dropped = strip_offdoc_sentences(output, chunks)
+    assert dropped == []
+    assert "需准备" not in guarded
+    assert "建议提前 48 小时" in guarded
+
+
+def test_lead_followed_by_factual_line_is_kept():
+    """反证：「规则如下：」+ 一句正经说明是正常写法，不能被当成悬空剪掉。"""
+    from app.agents.citation_guard import _tidy_after_drop
+
+    text = "退票规则如下：\n机票按票面价收取 10% 手续费[1]。"
+    assert _tidy_after_drop(text) == text
+
+
+def test_dangling_lead_dropped_when_verb_not_in_wordlist():
+    """T6 第三轮：模型写「通常需要：」，不在任何动词表里，仍要按结构剪掉。
+
+    这条用例专门盯「靠关键词匹配」的实现：只要实现仍要求冒号前出现
+    需办理/需准备/如下 这类词，这里就匹配不上，第一条断言失败。
+    """
+    from app.agents.citation_guard import _tidy_after_drop
+
+    text = (
+        "日本入境方面： 文档未提及日本入境的具体检疫手续。"
+        "根据日本入境规定，宠物入境通常需要：\n"
+        "建议： 由于日本对宠物入境有严格规定，建议您在出发前：\n"
+        "- 确认宠物是否符合日本入境检疫标准[1]\n"
+        "- 提前 48 小时向航空公司申请宠物托运[1]"
+    )
+    tidied = _tidy_after_drop(text)
+    assert "通常需要" not in tidied
+    assert "根据日本入境规定" not in tidied
+    assert "文档未提及日本入境" in tidied
+    assert "建议：" in tidied
+    assert "确认宠物是否符合日本入境检疫标准" in tidied
+
+
+def test_colon_heading_with_items_kept():
+    """反证：冒号小标题后面跟着条目，是正常排版，一个字都不能剪。"""
+    from app.agents.citation_guard import _tidy_after_drop
+
+    text = (
+        "国际航班随身行李液体限制如下：\n"
+        "液体限制：\n"
+        "随身携带液体每瓶不超过 100 毫升[1]\n"
+        "其他相关限制：\n"
+        "- 充电宝必须随身携带，且标识清晰[1]"
+    )
+    assert _tidy_after_drop(text) == text

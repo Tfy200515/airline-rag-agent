@@ -634,6 +634,18 @@ _DANGLING_LEAD_RE = re.compile(
 _LIST_START_RE = re.compile(r"^\s*(?:[-*+•]|\d+[.、)])\s*")
 
 
+def _cut_trailing_promise(line: str) -> str:
+    """剪掉行尾那个没兑现的冒号分句，保留同一行里前面已经说完的整句。
+
+    只按句子边界切，不按关键词找：T6 两次实测分别是「通常需办理：」和
+    「通常需要：」，词表永远慢模型一步。
+    """
+    last = 0
+    for match in re.finditer(r"[。！？!?]", line):
+        last = match.end()
+    return line[:last].rstrip()
+
+
 def _drop_dangling_leads(text: str) -> str:
     """删掉「承诺了内容却给不出来」的引导分句。
 
@@ -647,11 +659,16 @@ def _drop_dangling_leads(text: str) -> str:
         if not line.rstrip().endswith(("：", ":")):
             continue
         nxt = next((ln for ln in lines[i + 1 :] if ln.strip()), "")
+        # 只看这个冒号后面有没有兑现，不看冒号前面是什么词：
+        #   下一行是列表项      → 兑现了，保留
+        #   下一行是普通小标题  → 有下级内容，保留
+        #   下一行以建议开头    → 许的是条目、给的是建议，剪掉
+        #   没有下一行          → 悬空，剪掉
         followed_by_list = bool(_LIST_START_RE.match(nxt))
-        followed_by_heading = bool(nxt.strip()) and nxt.rstrip().endswith(("：", ":"))
-        if followed_by_list or (nxt.strip() and not followed_by_heading):
+        followed_by_advice = bool(nxt.strip()) and bool(_ADVICE_HEAD.match(nxt.strip()))
+        if not (not nxt.strip() or (followed_by_advice and not followed_by_list)):
             continue
-        trimmed = _DANGLING_LEAD_RE.sub("", line).rstrip()
+        trimmed = _cut_trailing_promise(line)
         if trimmed != line.rstrip():
             lines[i] = trimmed
     return "\n".join(ln for ln in lines if ln.strip() or True)
@@ -768,8 +785,10 @@ def strip_offdoc_sentences(
             dropped.append(stripped)
             continue
         kept.append(sentence)
+    # 一句都没删也要走排版收尾：T6 实测「…需办理：」本身没被任何判据删掉，
+    # dropped 为空就直接 return，悬空冒号原样留在答案里。
     if not dropped:
-        return output, []
+        return _tidy_after_drop(output).strip(), []
     rebuilt = _tidy_after_drop("".join(kept).strip())
     return (rebuilt or output), dropped
 

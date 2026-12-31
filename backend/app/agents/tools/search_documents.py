@@ -4,7 +4,7 @@ import logging
 
 from langchain_core.tools import tool
 
-from app.agents.context import get_current_user_id
+from app.agents.context import get_current_active_kb_ids, get_current_user_id
 from app.db.session import get_db_context
 from app.repositories import document_chunk as chunk_repo
 from app.services import embedding as embedding_service
@@ -36,6 +36,7 @@ async def search_documents(query: str) -> dict[str, object]:
                 query_embedding=query_embedding,
                 user_id=user_id,
                 top_k=5,
+                kb_ids=get_current_active_kb_ids(),
             )
     except Exception as e:
         logger.warning("search_documents failed: %s", e)

@@ -16,7 +16,12 @@ from langgraph.prebuilt import ToolNode
 from openai import APITimeoutError
 from openai import RateLimitError as OpenAIRateLimitError
 
-from app.agents.context import reset_current_user_id, set_current_user_id
+from app.agents.context import (
+    reset_current_active_kb_ids,
+    reset_current_user_id,
+    set_current_active_kb_ids,
+    set_current_user_id,
+)
 from app.agents.prompts import get_system_prompt_with_rag
 from app.agents.tools.search_documents import search_documents
 from app.agents.utils import get_current_datetime
@@ -30,7 +35,26 @@ class AgentContext(TypedDict, total=False):
 
     user_id: str | None
     user_name: str | None
+    active_kb_ids: list[str] | None
     metadata: dict[str, Any]
+
+
+def _context_active_kb_ids(agent_context: AgentContext) -> list[UUID] | None:
+    """Parse the knowledge-base scope out of the runtime context.
+
+    Missing or empty scope means "no restriction": every file the user owns stays
+    searchable, which is what the evaluation harness and older clients expect.
+    """
+    raw = agent_context.get("active_kb_ids")
+    if not raw:
+        return None
+    parsed: list[UUID] = []
+    for item in raw:
+        try:
+            parsed.append(UUID(str(item)))
+        except (ValueError, TypeError):
+            logger.warning("Invalid knowledge base id in agent context: %r", item)
+    return parsed or None
 
 
 def _context_user_id(agent_context: AgentContext) -> UUID | None:
@@ -234,10 +258,12 @@ class LangGraphAssistant:
             }
         }
         token = set_current_user_id(_context_user_id(agent_context))
+        kb_token = set_current_active_kb_ids(_context_active_kb_ids(agent_context))
         try:
             result = await self.graph.ainvoke({"messages": messages}, config=config)
         finally:
             reset_current_user_id(token)
+            reset_current_active_kb_ids(kb_token)
 
         output = ""
         tool_events: list[Any] = []
@@ -381,6 +407,7 @@ class LangGraphAssistant:
 
         logger.info("Starting stream for user input: %s...", user_input[:100])
         token = set_current_user_id(_context_user_id(agent_context))
+        kb_token = set_current_active_kb_ids(_context_active_kb_ids(agent_context))
         try:
             async for stream_mode, data in self.graph.astream(
                 {"messages": messages},
@@ -390,6 +417,7 @@ class LangGraphAssistant:
                 yield stream_mode, data
         finally:
             reset_current_user_id(token)
+            reset_current_active_kb_ids(kb_token)
 
 
 def get_agent(

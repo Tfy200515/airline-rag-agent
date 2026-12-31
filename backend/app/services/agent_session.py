@@ -4,14 +4,18 @@ import asyncio
 import contextlib
 import logging
 from typing import Any, ClassVar
+from uuid import UUID
 
 from fastapi import WebSocket, WebSocketDisconnect
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from langchain_core.messages.ai import add_usage
+from sqlalchemy import select
 
 from app.agents.langgraph_assistant import AgentContext, get_agent
 from app.core.exceptions import AuthorizationError, NotFoundError
+from app.db.models.conversation import Conversation
 from app.db.models.user import User
+from app.db.session import get_db_context
 from app.services.agent import (
     persist_assistant_turn,
     persist_user_turn,
@@ -47,6 +51,31 @@ class AgentSession:
         # persist_assistant_turn(thinking=...) like the PydanticAI session does.
         self._thinking_streamed: bool = False
         self._turn_task: asyncio.Task[None] | None = None
+
+    async def _bind_active_kb_ids(self) -> None:
+        """Load the knowledge-base scope this conversation searches, if any.
+
+        An unset or empty scope means "no restriction": retrieval keeps searching
+        every file the user owns, so existing conversations behave exactly as before.
+        """
+        conv_id = self.current_conversation_id
+        self.context.pop("active_kb_ids", None)
+        if not conv_id:
+            return
+        try:
+            async with get_db_context() as db:
+                row = await db.execute(
+                    select(Conversation.active_knowledge_base_ids).where(
+                        Conversation.id == UUID(conv_id)
+                    )
+                )
+                ids = row.scalar_one_or_none()
+        except Exception as e:
+            logger.warning("Failed to load active knowledge bases: %s", e)
+            return
+        values = [str(item) for item in ids] if ids else []
+        if values:
+            self.context["active_kb_ids"] = values
 
     async def handle_frame(self, data: dict[str, Any]) -> None:
         """Dispatch one incoming WebSocket frame.
@@ -137,6 +166,8 @@ class AgentSession:
             # nothing - the prompt or the agent's reply - lands in it.
             await send_event(self.websocket, "error", {"message": e.message})
             return
+        await self._bind_active_kb_ids()
+
         if newly_created and self.current_conversation_id:
             await send_event(
                 self.websocket,

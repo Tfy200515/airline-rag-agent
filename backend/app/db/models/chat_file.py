@@ -32,6 +32,12 @@ class ChatFile(Base, TimestampMixin):
     storage_path: Mapped[str] = mapped_column(String(500), nullable=False)
     file_type: Mapped[str] = mapped_column(String(20), nullable=False)
     parsed_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    knowledge_base_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge_bases.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     def __repr__(self) -> str:
         return f"<ChatFile(id={self.id}, filename={self.filename}, type={self.file_type})>"

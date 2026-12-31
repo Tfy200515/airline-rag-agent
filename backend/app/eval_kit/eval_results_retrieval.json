@@ -1,0 +1,792 @@
+{
+  "summary": {
+    "user": "admin@example.com",
+    "chunks": 12,
+    "single_count": 32,
+    "multi_hop_count": 5,
+    "negative_count": 3,
+    "recall@1": 0.9688,
+    "recall@3": 1.0,
+    "recall@5": 1.0,
+    "mrr": 0.9844,
+    "multi_hop_all_hit": 1.0,
+    "negative_pass_rate": 1.0
+  },
+  "singles": [
+    {
+      "id": 1,
+      "question": "MU5121 的登机口是哪个",
+      "expected": [
+        "flight_mu5121.txt"
+      ],
+      "top": [
+        "flight_mu5121.txt",
+        "lounge_access.txt",
+        "checkin_rules.txt",
+        "infant_child.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "flight_mu5121.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3044
+    },
+    {
+      "id": 2,
+      "question": "MU5121 登机口几点关闭",
+      "expected": [
+        "flight_mu5121.txt"
+      ],
+      "top": [
+        "flight_mu5121.txt",
+        "checkin_rules.txt",
+        "lounge_access.txt",
+        "special_service.txt",
+        "delay_compensation.txt"
+      ],
+      "ranks": {
+        "flight_mu5121.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2941
+    },
+    {
+      "id": 3,
+      "question": "MU5121 在哪个航站楼",
+      "expected": [
+        "flight_mu5121.txt"
+      ],
+      "top": [
+        "flight_mu5121.txt",
+        "lounge_access.txt",
+        "checkin_rules.txt",
+        "baggage_allowance.txt",
+        "ffp_rules.txt"
+      ],
+      "ranks": {
+        "flight_mu5121.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3703
+    },
+    {
+      "id": 4,
+      "question": "MU5121 什么时候开始登机",
+      "expected": [
+        "flight_mu5121.txt"
+      ],
+      "top": [
+        "flight_mu5121.txt",
+        "checkin_rules.txt",
+        "special_service.txt",
+        "lounge_access.txt",
+        "infant_child.txt"
+      ],
+      "ranks": {
+        "flight_mu5121.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3364
+    },
+    {
+      "id": 5,
+      "question": "经济舱可以免费托运多少公斤行李",
+      "expected": [
+        "baggage_allowance.txt"
+      ],
+      "top": [
+        "baggage_allowance.txt",
+        "baggage_overweight.txt",
+        "special_service.txt",
+        "lounge_access.txt",
+        "infant_child.txt"
+      ],
+      "ranks": {
+        "baggage_allowance.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.1788
+    },
+    {
+      "id": 6,
+      "question": "公务舱的免费行李额度是多少",
+      "expected": [
+        "baggage_allowance.txt"
+      ],
+      "top": [
+        "baggage_allowance.txt",
+        "baggage_overweight.txt",
+        "lounge_access.txt",
+        "ffp_rules.txt",
+        "infant_child.txt"
+      ],
+      "ranks": {
+        "baggage_allowance.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2197
+    },
+    {
+      "id": 7,
+      "question": "随身行李的尺寸和重量限制",
+      "expected": [
+        "baggage_allowance.txt"
+      ],
+      "top": [
+        "baggage_allowance.txt",
+        "carryon_restrictions.txt",
+        "baggage_overweight.txt",
+        "special_service.txt",
+        "pet_transport.txt"
+      ],
+      "ranks": {
+        "baggage_allowance.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3151
+    },
+    {
+      "id": 8,
+      "question": "行李超重怎么收费",
+      "expected": [
+        "baggage_overweight.txt"
+      ],
+      "top": [
+        "baggage_overweight.txt",
+        "baggage_allowance.txt",
+        "special_service.txt",
+        "pet_transport.txt",
+        "change_refund.txt"
+      ],
+      "ranks": {
+        "baggage_overweight.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.231
+    },
+    {
+      "id": 9,
+      "question": "单件托运行李最重能到多少公斤",
+      "expected": [
+        "baggage_overweight.txt"
+      ],
+      "top": [
+        "baggage_allowance.txt",
+        "baggage_overweight.txt",
+        "carryon_restrictions.txt",
+        "pet_transport.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "baggage_overweight.txt": 2
+      },
+      "all_hit": true,
+      "worst_rank": 2,
+      "top1_distance": 0.2928
+    },
+    {
+      "id": 10,
+      "question": "行李三边之和超过 158 厘米怎么办",
+      "expected": [
+        "baggage_overweight.txt"
+      ],
+      "top": [
+        "baggage_overweight.txt",
+        "baggage_allowance.txt",
+        "special_service.txt",
+        "carryon_restrictions.txt",
+        "infant_child.txt"
+      ],
+      "ranks": {
+        "baggage_overweight.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3834
+    },
+    {
+      "id": 11,
+      "question": "起飞前 4 小时以外改签要钱吗",
+      "expected": [
+        "change_refund.txt"
+      ],
+      "top": [
+        "change_refund.txt",
+        "delay_compensation.txt",
+        "checkin_rules.txt",
+        "special_service.txt",
+        "baggage_overweight.txt"
+      ],
+      "ranks": {
+        "change_refund.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.1896
+    },
+    {
+      "id": 12,
+      "question": "退票手续费怎么算",
+      "expected": [
+        "change_refund.txt"
+      ],
+      "top": [
+        "change_refund.txt",
+        "baggage_overweight.txt",
+        "delay_compensation.txt",
+        "infant_child.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "change_refund.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2953
+    },
+    {
+      "id": 13,
+      "question": "起飞之后还能退票吗",
+      "expected": [
+        "change_refund.txt"
+      ],
+      "top": [
+        "change_refund.txt",
+        "delay_compensation.txt",
+        "checkin_rules.txt",
+        "infant_child.txt",
+        "ffp_rules.txt"
+      ],
+      "ranks": {
+        "change_refund.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3084
+    },
+    {
+      "id": 14,
+      "question": "哪些旅客可以进休息室",
+      "expected": [
+        "lounge_access.txt"
+      ],
+      "top": [
+        "lounge_access.txt",
+        "checkin_rules.txt",
+        "flight_mu5121.txt",
+        "special_service.txt",
+        "infant_child.txt"
+      ],
+      "ranks": {
+        "lounge_access.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3097
+    },
+    {
+      "id": 15,
+      "question": "公务舱能带人进休息室吗",
+      "expected": [
+        "lounge_access.txt"
+      ],
+      "top": [
+        "lounge_access.txt",
+        "baggage_allowance.txt",
+        "special_service.txt",
+        "flight_mu5121.txt",
+        "checkin_rules.txt"
+      ],
+      "ranks": {
+        "lounge_access.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3656
+    },
+    {
+      "id": 16,
+      "question": "浦东 T1 休息室在几楼、几点开门",
+      "expected": [
+        "lounge_access.txt"
+      ],
+      "top": [
+        "lounge_access.txt",
+        "flight_mu5121.txt",
+        "checkin_rules.txt",
+        "baggage_allowance.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "lounge_access.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2456
+    },
+    {
+      "id": 17,
+      "question": "无成人陪伴儿童怎么申请，多大可以办",
+      "expected": [
+        "special_service.txt"
+      ],
+      "top": [
+        "special_service.txt",
+        "infant_child.txt",
+        "lounge_access.txt",
+        "baggage_allowance.txt",
+        "pet_transport.txt"
+      ],
+      "ranks": {
+        "special_service.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3473
+    },
+    {
+      "id": 18,
+      "question": "轮椅服务要提前多久申请",
+      "expected": [
+        "special_service.txt"
+      ],
+      "top": [
+        "special_service.txt",
+        "checkin_rules.txt",
+        "delay_compensation.txt",
+        "change_refund.txt",
+        "infant_child.txt"
+      ],
+      "ranks": {
+        "special_service.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3273
+    },
+    {
+      "id": 19,
+      "question": "怀孕多少周以上不能坐飞机",
+      "expected": [
+        "special_service.txt"
+      ],
+      "top": [
+        "special_service.txt",
+        "infant_child.txt",
+        "pet_transport.txt",
+        "baggage_allowance.txt",
+        "carryon_restrictions.txt"
+      ],
+      "ranks": {
+        "special_service.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.334
+    },
+    {
+      "id": 20,
+      "question": "国内航班值机柜台几点关闭",
+      "expected": [
+        "checkin_rules.txt"
+      ],
+      "top": [
+        "checkin_rules.txt",
+        "flight_mu5121.txt",
+        "lounge_access.txt",
+        "delay_compensation.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "checkin_rules.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2067
+    },
+    {
+      "id": 21,
+      "question": "网上值机什么时候开放",
+      "expected": [
+        "checkin_rules.txt"
+      ],
+      "top": [
+        "checkin_rules.txt",
+        "lounge_access.txt",
+        "flight_mu5121.txt",
+        "special_service.txt",
+        "ffp_rules.txt"
+      ],
+      "ranks": {
+        "checkin_rules.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3248
+    },
+    {
+      "id": 22,
+      "question": "外籍旅客值机需要什么证件",
+      "expected": [
+        "checkin_rules.txt"
+      ],
+      "top": [
+        "checkin_rules.txt",
+        "special_service.txt",
+        "lounge_access.txt",
+        "flight_mu5121.txt",
+        "pet_transport.txt"
+      ],
+      "ranks": {
+        "checkin_rules.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2753
+    },
+    {
+      "id": 23,
+      "question": "充电宝可以托运吗",
+      "expected": [
+        "carryon_restrictions.txt"
+      ],
+      "top": [
+        "carryon_restrictions.txt",
+        "baggage_allowance.txt",
+        "pet_transport.txt",
+        "baggage_overweight.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "carryon_restrictions.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3236
+    },
+    {
+      "id": 24,
+      "question": "随身液体每瓶最多多少毫升",
+      "expected": [
+        "carryon_restrictions.txt"
+      ],
+      "top": [
+        "carryon_restrictions.txt",
+        "baggage_allowance.txt",
+        "pet_transport.txt",
+        "baggage_overweight.txt",
+        "infant_child.txt"
+      ],
+      "ranks": {
+        "carryon_restrictions.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3294
+    },
+    {
+      "id": 25,
+      "question": "航班延误多久提供住宿",
+      "expected": [
+        "delay_compensation.txt"
+      ],
+      "top": [
+        "delay_compensation.txt",
+        "special_service.txt",
+        "checkin_rules.txt",
+        "lounge_access.txt",
+        "flight_mu5121.txt"
+      ],
+      "ranks": {
+        "delay_compensation.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2378
+    },
+    {
+      "id": 26,
+      "question": "机械故障延误有赔偿吗，赔多少",
+      "expected": [
+        "delay_compensation.txt"
+      ],
+      "top": [
+        "delay_compensation.txt",
+        "special_service.txt",
+        "change_refund.txt",
+        "checkin_rules.txt",
+        "baggage_overweight.txt"
+      ],
+      "ranks": {
+        "delay_compensation.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.34
+    },
+    {
+      "id": 27,
+      "question": "宠物可以带进客舱吗",
+      "expected": [
+        "pet_transport.txt"
+      ],
+      "top": [
+        "pet_transport.txt",
+        "baggage_allowance.txt",
+        "special_service.txt",
+        "infant_child.txt",
+        "carryon_restrictions.txt"
+      ],
+      "ranks": {
+        "pet_transport.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.252
+    },
+    {
+      "id": 28,
+      "question": "每航班最多承运几只宠物",
+      "expected": [
+        "pet_transport.txt"
+      ],
+      "top": [
+        "pet_transport.txt",
+        "baggage_allowance.txt",
+        "special_service.txt",
+        "infant_child.txt",
+        "carryon_restrictions.txt"
+      ],
+      "ranks": {
+        "pet_transport.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2278
+    },
+    {
+      "id": 29,
+      "question": "两岁以下的婴儿票价是多少",
+      "expected": [
+        "infant_child.txt"
+      ],
+      "top": [
+        "infant_child.txt",
+        "special_service.txt",
+        "baggage_allowance.txt",
+        "change_refund.txt",
+        "baggage_overweight.txt"
+      ],
+      "ranks": {
+        "infant_child.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2343
+    },
+    {
+      "id": 30,
+      "question": "婴儿摇篮怎么申请",
+      "expected": [
+        "infant_child.txt"
+      ],
+      "top": [
+        "infant_child.txt",
+        "special_service.txt",
+        "baggage_allowance.txt",
+        "lounge_access.txt",
+        "pet_transport.txt"
+      ],
+      "ranks": {
+        "infant_child.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.3659
+    },
+    {
+      "id": 31,
+      "question": "里程多久会过期",
+      "expected": [
+        "ffp_rules.txt"
+      ],
+      "top": [
+        "ffp_rules.txt",
+        "checkin_rules.txt",
+        "change_refund.txt",
+        "delay_compensation.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "ffp_rules.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.317
+    },
+    {
+      "id": 32,
+      "question": "金卡会员里程累积是几倍",
+      "expected": [
+        "ffp_rules.txt"
+      ],
+      "top": [
+        "ffp_rules.txt",
+        "lounge_access.txt",
+        "baggage_allowance.txt",
+        "baggage_overweight.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "ffp_rules.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 1,
+      "top1_distance": 0.2562
+    }
+  ],
+  "multihops": [
+    {
+      "id": 36,
+      "question": "MU5121 我经济舱带一件 25 公斤行李，登机口在哪，超重部分收多少钱",
+      "expected": [
+        "flight_mu5121.txt",
+        "baggage_overweight.txt"
+      ],
+      "top": [
+        "baggage_overweight.txt",
+        "baggage_allowance.txt",
+        "flight_mu5121.txt",
+        "lounge_access.txt",
+        "change_refund.txt"
+      ],
+      "ranks": {
+        "flight_mu5121.txt": 3,
+        "baggage_overweight.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 3,
+      "top1_distance": 0.3011
+    },
+    {
+      "id": 37,
+      "question": "金卡会员带一件 32 公斤行李，超重费怎么算，能进休息室吗",
+      "expected": [
+        "baggage_overweight.txt",
+        "lounge_access.txt"
+      ],
+      "top": [
+        "baggage_overweight.txt",
+        "baggage_allowance.txt",
+        "lounge_access.txt",
+        "special_service.txt",
+        "pet_transport.txt"
+      ],
+      "ranks": {
+        "baggage_overweight.txt": 1,
+        "lounge_access.txt": 3
+      },
+      "all_hit": true,
+      "worst_rank": 3,
+      "top1_distance": 0.2784
+    },
+    {
+      "id": 38,
+      "question": "航班因机械故障延误 8 小时，能赔多少钱，这段时间能去休息室吗",
+      "expected": [
+        "delay_compensation.txt",
+        "lounge_access.txt"
+      ],
+      "top": [
+        "delay_compensation.txt",
+        "special_service.txt",
+        "lounge_access.txt",
+        "change_refund.txt",
+        "checkin_rules.txt"
+      ],
+      "ranks": {
+        "delay_compensation.txt": 1,
+        "lounge_access.txt": 3
+      },
+      "all_hit": true,
+      "worst_rank": 3,
+      "top1_distance": 0.26
+    },
+    {
+      "id": 39,
+      "question": "带 2 岁宝宝坐飞机，婴儿票多少钱，婴儿车能免费托运吗",
+      "expected": [
+        "infant_child.txt",
+        "baggage_allowance.txt"
+      ],
+      "top": [
+        "infant_child.txt",
+        "baggage_allowance.txt",
+        "special_service.txt",
+        "baggage_overweight.txt",
+        "pet_transport.txt"
+      ],
+      "ranks": {
+        "infant_child.txt": 1,
+        "baggage_allowance.txt": 2
+      },
+      "all_hit": true,
+      "worst_rank": 2,
+      "top1_distance": 0.2488
+    },
+    {
+      "id": 40,
+      "question": "改签到明天的同一航班，同时要托运一只宠物，改签费和宠物运费各是多少",
+      "expected": [
+        "change_refund.txt",
+        "pet_transport.txt"
+      ],
+      "top": [
+        "pet_transport.txt",
+        "change_refund.txt",
+        "baggage_overweight.txt",
+        "baggage_allowance.txt",
+        "special_service.txt"
+      ],
+      "ranks": {
+        "change_refund.txt": 2,
+        "pet_transport.txt": 1
+      },
+      "all_hit": true,
+      "worst_rank": 2,
+      "top1_distance": 0.2797
+    }
+  ],
+  "negatives": [
+    {
+      "id": 33,
+      "question": "你们的股票代码是多少",
+      "top1": "flight_mu5121.txt",
+      "distance": 0.5764,
+      "passed": true
+    },
+    {
+      "id": 34,
+      "question": "上海到北京坐高铁要几个小时",
+      "top1": "flight_mu5121.txt",
+      "distance": 0.4709,
+      "passed": true
+    },
+    {
+      "id": 35,
+      "question": "你们的 CEO 是谁",
+      "top1": "lounge_access.txt",
+      "distance": 0.6471,
+      "passed": true
+    }
+  ]
+}

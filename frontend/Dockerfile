@@ -8,6 +8,12 @@ WORKDIR /app
 # legacy binary one — match both so --frozen-lockfile has a lockfile to use).
 COPY package.json bun.lock* ./
 
+# bunfig.toml pins the npm registry mirror. It must be copied *here*: without it
+# this stage talks to registry.npmjs.org and the install stalls for minutes on
+# slow networks, while the same command run against a mounted source dir (which
+# does see the file) finishes in under a second.
+COPY bunfig.toml* ./
+
 # Install dependencies
 RUN bun install --frozen-lockfile
 

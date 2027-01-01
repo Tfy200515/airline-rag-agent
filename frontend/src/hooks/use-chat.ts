@@ -396,9 +396,10 @@ export function useChat(options: UseChatOptions = {}) {
       })();
     },
     onOpen: () => {
-      // 重连成功：若此前掉过线（含 bfcache 冻死 socket、token 为空时从未连上
-      // 这类 onClose 不会触发的场景），那条消息的回流已随旧连接消失，永远不会再来。
-      // 在这里收口，避免它永久停在「思考中」。健康首连 / token 换新不受影响。
+      // 重连成功：若此前 socket 掉过线（onClose 已标记）而消息仍在飞，说明它的回流已随
+      // 旧连接消失、永远不会再来，在这里补一次收口，避免永久停在「思考中」。
+      // 覆盖范围要说准：只在 onClose 触发过时生效。token 为空导致 socket 从未建立的场景
+      // 不会有在飞消息（sendChatMessage 被 isConnected 挡住），因此无需在此处理。
       if (!droppedRef.current) return;
       droppedRef.current = false;
       if (currentMessageIdRef.current) {

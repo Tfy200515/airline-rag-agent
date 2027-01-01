@@ -25,8 +25,6 @@ export default function robots(): MetadataRoute.Robots {
           "/profile",
           "/orgs",
           "/orgs/*",
-          "/kb",
-          "/kb/*",
           "/rag",
           "/sessions",
           "/invitations/*",

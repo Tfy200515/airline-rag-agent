@@ -24,6 +24,32 @@ let authChecked = false;
 let tokenRefreshTimer: ReturnType<typeof setInterval> | null = null;
 const TOKEN_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
+// Transient backend failures (restart, 5xx, network blip) must not be treated as
+// "not logged in": doing so empties the in-memory access token forever and the
+// chat socket — which only opens once a token exists — never reconnects.
+let authRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let authRetryAttempts = 0;
+const AUTH_RETRY_MAX_ATTEMPTS = 6;
+
+function scheduleAuthRetry(setUser: (u: User | null) => void): void {
+  if (authRetryTimer) return; // a retry is already queued — don't stack more
+  if (authRetryAttempts >= AUTH_RETRY_MAX_ATTEMPTS) return;
+  const delay = Math.min(2000 * 2 ** authRetryAttempts, 15000);
+  authRetryAttempts += 1;
+  authRetryTimer = setTimeout(() => {
+    authRetryTimer = null;
+    void runAuthCheck(setUser);
+  }, delay);
+}
+
+function resetAuthRetry(): void {
+  if (authRetryTimer) {
+    clearTimeout(authRetryTimer);
+    authRetryTimer = null;
+  }
+  authRetryAttempts = 0;
+}
+
 function ensureTokenRefresh(): void {
   if (tokenRefreshTimer) return;
   tokenRefreshTimer = setInterval(() => {
@@ -55,11 +81,22 @@ function runAuthCheck(setUser: (u: User | null) => void): Promise<void> {
       const { access_token, ...userData } = data;
       setUser(userData as User);
       useAuthStore.getState().setAccessToken(access_token ?? null);
-    } catch {
-      setUser(null);
-      useAuthStore.getState().setAccessToken(null);
-    } finally {
       authChecked = true;
+      resetAuthRetry();
+    } catch (error) {
+      // 401/403 means the backend really says "you are not signed in".
+      const definitive =
+        error instanceof ApiError && (error.status === 401 || error.status === 403);
+      if (definitive) {
+        setUser(null);
+        useAuthStore.getState().setAccessToken(null);
+        authChecked = true;
+      } else {
+        // Backend temporarily unavailable: keep the session, retry with backoff.
+        // Leaving `authChecked` false lets the next mount (or the retry) re-check.
+        scheduleAuthRetry(setUser);
+      }
+    } finally {
       authCheckPromise = null;
     }
   })();
@@ -111,6 +148,7 @@ export function useAuth() {
     } finally {
       authChecked = false; // re-check on next login
       authCheckPromise = null;
+      resetAuthRetry();
       stopTokenRefresh();
       logout();
       toast.success("Logged out");

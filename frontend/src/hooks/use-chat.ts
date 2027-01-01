@@ -351,6 +351,10 @@ export function useChat(options: UseChatOptions = {}) {
   // Guards against firing a token refresh on every backoff attempt — one
   // in-flight /me at a time is enough to recover a stale access token.
   const refreshingRef = useRef(false);
+  // Set when the socket dropped. `onClose` only fires on a real close, so a
+  // bfcache-freeze or a never-opened (token-less) socket leaves isProcessing
+  // stuck; `onOpen` uses this flag to finish that cleanup on reconnect.
+  const droppedRef = useRef(false);
 
   const { isConnected, connect, disconnect, sendMessage } = useWebSocket({
     url: wsUrl,
@@ -361,6 +365,7 @@ export function useChat(options: UseChatOptions = {}) {
     // The hook only calls this on genuine drops (not deliberate disconnects),
     // and the ref keeps concurrent reconnect attempts from stampeding /me.
     onClose: () => {
+      droppedRef.current = true;
       // 生成中掉线，那一轮不会再收到 done/error 帧，isProcessing 必须在这里复位；
       // 否则重连成功后发送仍被 isProcessing 挡住，用户只能刷新页面。
       setIsProcessing(false);
@@ -389,6 +394,24 @@ export function useChat(options: UseChatOptions = {}) {
           refreshingRef.current = false;
         }
       })();
+    },
+    onOpen: () => {
+      // 重连成功：若此前掉过线（含 bfcache 冻死 socket、token 为空时从未连上
+      // 这类 onClose 不会触发的场景），那条消息的回流已随旧连接消失，永远不会再来。
+      // 在这里收口，避免它永久停在「思考中」。健康首连 / token 换新不受影响。
+      if (!droppedRef.current) return;
+      droppedRef.current = false;
+      if (currentMessageIdRef.current) {
+        const orphanId = currentMessageIdRef.current;
+        updateMessage(orphanId, (msg) => ({
+          ...msg,
+          content: msg.content
+            ? `${msg.content}\n\n（连接中断，这条回答可能不完整，可重新发送）`
+            : "（连接中断，未收到回答，可重新发送）",
+        }));
+        currentMessageIdRef.current = null;
+      }
+      setIsProcessing(false);
     },
   });
 

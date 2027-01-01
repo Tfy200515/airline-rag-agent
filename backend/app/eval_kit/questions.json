@@ -3,367 +3,157 @@
   "top_k": 5,
   "notes": "expected_doc 为单文档题；expected_docs 为多跳题（需要这些文档同时进入 top-k）；expected_doc 为 null 表示负样本。41-50 为跨 2-3 篇的复合题，51-55 为低词面重合的转述题，56-58 为邻近负样本——这三类是用来判断「查询分解」是否必要的失败探针。",
   "questions": [
-    {
-      "id": 1,
-      "question": "MU5121 的登机口是哪个",
-      "expected_doc": "flight_mu5121.txt"
-    },
-    {
-      "id": 2,
-      "question": "MU5121 登机口几点关闭",
-      "expected_doc": "flight_mu5121.txt"
-    },
-    {
-      "id": 3,
-      "question": "MU5121 在哪个航站楼",
-      "expected_doc": "flight_mu5121.txt"
-    },
-    {
-      "id": 4,
-      "question": "MU5121 什么时候开始登机",
-      "expected_doc": "flight_mu5121.txt"
-    },
-    {
-      "id": 5,
-      "question": "经济舱可以免费托运多少公斤行李",
-      "expected_doc": "baggage_allowance.txt"
-    },
-    {
-      "id": 6,
-      "question": "公务舱的免费行李额度是多少",
-      "expected_doc": "baggage_allowance.txt"
-    },
-    {
-      "id": 7,
-      "question": "随身行李的尺寸和重量限制",
-      "expected_doc": "baggage_allowance.txt"
-    },
-    {
-      "id": 8,
-      "question": "行李超重怎么收费",
-      "expected_doc": "baggage_overweight.txt"
-    },
-    {
-      "id": 9,
-      "question": "单件托运行李最重能到多少公斤",
-      "expected_doc": "baggage_overweight.txt"
-    },
-    {
-      "id": 10,
-      "question": "行李三边之和超过 158 厘米怎么办",
-      "expected_doc": "baggage_overweight.txt"
-    },
-    {
-      "id": 11,
-      "question": "起飞前 4 小时以外改签要钱吗",
-      "expected_doc": "change_refund.txt"
-    },
-    {
-      "id": 12,
-      "question": "退票手续费怎么算",
-      "expected_doc": "change_refund.txt"
-    },
-    {
-      "id": 13,
-      "question": "起飞之后还能退票吗",
-      "expected_doc": "change_refund.txt"
-    },
-    {
-      "id": 14,
-      "question": "哪些旅客可以进休息室",
-      "expected_doc": "lounge_access.txt"
-    },
-    {
-      "id": 15,
-      "question": "公务舱能带人进休息室吗",
-      "expected_doc": "lounge_access.txt"
-    },
-    {
-      "id": 16,
-      "question": "浦东 T1 休息室在几楼、几点开门",
-      "expected_doc": "lounge_access.txt"
-    },
-    {
-      "id": 17,
-      "question": "无成人陪伴儿童怎么申请，多大可以办",
-      "expected_doc": "special_service.txt"
-    },
-    {
-      "id": 18,
-      "question": "轮椅服务要提前多久申请",
-      "expected_doc": "special_service.txt"
-    },
-    {
-      "id": 19,
-      "question": "怀孕多少周以上不能坐飞机",
-      "expected_doc": "special_service.txt"
-    },
-    {
-      "id": 20,
-      "question": "国内航班值机柜台几点关闭",
-      "expected_doc": "checkin_rules.txt"
-    },
-    {
-      "id": 21,
-      "question": "网上值机什么时候开放",
-      "expected_doc": "checkin_rules.txt"
-    },
-    {
-      "id": 22,
-      "question": "外籍旅客值机需要什么证件",
-      "expected_doc": "checkin_rules.txt"
-    },
-    {
-      "id": 23,
-      "question": "充电宝可以托运吗",
-      "expected_doc": "carryon_restrictions.txt"
-    },
-    {
-      "id": 24,
-      "question": "随身液体每瓶最多多少毫升",
-      "expected_doc": "carryon_restrictions.txt"
-    },
-    {
-      "id": 25,
-      "question": "航班延误多久提供住宿",
-      "expected_doc": "delay_compensation.txt"
-    },
-    {
-      "id": 26,
-      "question": "机械故障延误有赔偿吗，赔多少",
-      "expected_doc": "delay_compensation.txt"
-    },
-    {
-      "id": 27,
-      "question": "宠物可以带进客舱吗",
-      "expected_doc": "pet_transport.txt"
-    },
-    {
-      "id": 28,
-      "question": "每航班最多承运几只宠物",
-      "expected_doc": "pet_transport.txt"
-    },
-    {
-      "id": 29,
-      "question": "两岁以下的婴儿票价是多少",
-      "expected_doc": "infant_child.txt"
-    },
-    {
-      "id": 30,
-      "question": "婴儿摇篮怎么申请",
-      "expected_doc": "infant_child.txt"
-    },
-    {
-      "id": 31,
-      "question": "里程多久会过期",
-      "expected_doc": "ffp_rules.txt"
-    },
-    {
-      "id": 32,
-      "question": "金卡会员里程累积是几倍",
-      "expected_doc": "ffp_rules.txt"
-    },
-    {
-      "id": 33,
-      "question": "你们的股票代码是多少",
-      "expected_doc": null
-    },
-    {
-      "id": 34,
-      "question": "上海到北京坐高铁要几个小时",
-      "expected_doc": null
-    },
-    {
-      "id": 35,
-      "question": "你们的 CEO 是谁",
-      "expected_doc": null
-    },
+    { "id": 1, "question": "MU5121 的登机口是哪个", "expected_doc": "flight_mu5121.txt" },
+    { "id": 2, "question": "MU5121 登机口几点关闭", "expected_doc": "flight_mu5121.txt" },
+    { "id": 3, "question": "MU5121 在哪个航站楼", "expected_doc": "flight_mu5121.txt" },
+    { "id": 4, "question": "MU5121 什么时候开始登机", "expected_doc": "flight_mu5121.txt" },
+
+    { "id": 5, "question": "经济舱可以免费托运多少公斤行李", "expected_doc": "baggage_allowance.txt" },
+    { "id": 6, "question": "公务舱的免费行李额度是多少", "expected_doc": "baggage_allowance.txt" },
+    { "id": 7, "question": "随身行李的尺寸和重量限制", "expected_doc": "baggage_allowance.txt" },
+
+    { "id": 8, "question": "行李超重怎么收费", "expected_doc": "baggage_overweight.txt" },
+    { "id": 9, "question": "单件托运行李最重能到多少公斤", "expected_doc": "baggage_overweight.txt" },
+    { "id": 10, "question": "行李三边之和超过 158 厘米怎么办", "expected_doc": "baggage_overweight.txt" },
+
+    { "id": 11, "question": "起飞前 4 小时以外改签要钱吗", "expected_doc": "change_refund.txt" },
+    { "id": 12, "question": "退票手续费怎么算", "expected_doc": "change_refund.txt" },
+    { "id": 13, "question": "起飞之后还能退票吗", "expected_doc": "change_refund.txt" },
+
+    { "id": 14, "question": "哪些旅客可以进休息室", "expected_doc": "lounge_access.txt" },
+    { "id": 15, "question": "公务舱能带人进休息室吗", "expected_doc": "lounge_access.txt" },
+    { "id": 16, "question": "浦东 T1 休息室在几楼、几点开门", "expected_doc": "lounge_access.txt" },
+
+    { "id": 17, "question": "无成人陪伴儿童怎么申请，多大可以办", "expected_doc": "special_service.txt" },
+    { "id": 18, "question": "轮椅服务要提前多久申请", "expected_doc": "special_service.txt" },
+    { "id": 19, "question": "怀孕多少周以上不能坐飞机", "expected_doc": "special_service.txt" },
+
+    { "id": 20, "question": "国内航班值机柜台几点关闭", "expected_doc": "checkin_rules.txt" },
+    { "id": 21, "question": "网上值机什么时候开放", "expected_doc": "checkin_rules.txt" },
+    { "id": 22, "question": "外籍旅客值机需要什么证件", "expected_doc": "checkin_rules.txt" },
+
+    { "id": 23, "question": "充电宝可以托运吗", "expected_doc": "carryon_restrictions.txt" },
+    { "id": 24, "question": "随身液体每瓶最多多少毫升", "expected_doc": "carryon_restrictions.txt" },
+
+    { "id": 25, "question": "航班延误多久提供住宿", "expected_doc": "delay_compensation.txt" },
+    { "id": 26, "question": "机械故障延误有赔偿吗，赔多少", "expected_doc": "delay_compensation.txt" },
+
+    { "id": 27, "question": "宠物可以带进客舱吗", "expected_doc": "pet_transport.txt" },
+    { "id": 28, "question": "每航班最多承运几只宠物", "expected_doc": "pet_transport.txt" },
+
+    { "id": 29, "question": "两岁以下的婴儿票价是多少", "expected_doc": "infant_child.txt" },
+    { "id": 30, "question": "婴儿摇篮怎么申请", "expected_doc": "infant_child.txt" },
+
+    { "id": 31, "question": "里程多久会过期", "expected_doc": "ffp_rules.txt" },
+    { "id": 32, "question": "金卡会员里程累积是几倍", "expected_doc": "ffp_rules.txt" },
+
+    { "id": 33, "question": "你们的股票代码是多少", "expected_doc": null },
+    { "id": 34, "question": "上海到北京坐高铁要几个小时", "expected_doc": null },
+    { "id": 35, "question": "你们的 CEO 是谁", "expected_doc": null },
+
     {
       "id": 36,
       "question": "MU5121 我经济舱带一件 25 公斤行李，登机口在哪，超重部分收多少钱",
-      "expected_docs": [
-        "flight_mu5121.txt",
-        "baggage_overweight.txt"
-      ],
+      "expected_docs": ["flight_mu5121.txt", "baggage_overweight.txt"],
       "note": "航班位置 + 超重费率，跨两篇"
     },
     {
       "id": 37,
       "question": "金卡会员带一件 32 公斤行李，超重费怎么算，能进休息室吗",
-      "expected_docs": [
-        "baggage_overweight.txt",
-        "lounge_access.txt"
-      ],
+      "expected_docs": ["baggage_overweight.txt", "lounge_access.txt"],
       "note": "超重费率 + 休息室准入，跨两篇"
     },
     {
       "id": 38,
       "question": "航班因机械故障延误 8 小时，能赔多少钱，这段时间能去休息室吗",
-      "expected_docs": [
-        "delay_compensation.txt",
-        "lounge_access.txt"
-      ],
+      "expected_docs": ["delay_compensation.txt", "lounge_access.txt"],
       "note": "赔偿标准 + 休息室，跨两篇"
     },
     {
       "id": 39,
       "question": "带 2 岁宝宝坐飞机，婴儿票多少钱，婴儿车能免费托运吗",
-      "expected_docs": [
-        "infant_child.txt",
-        "baggage_allowance.txt"
-      ],
+      "expected_docs": ["infant_child.txt", "baggage_allowance.txt"],
       "note": "婴儿票价 + 婴儿车托运，跨两篇"
     },
     {
       "id": 40,
       "question": "改签到明天的同一航班，同时要托运一只宠物，改签费和宠物运费各是多少",
-      "expected_docs": [
-        "change_refund.txt",
-        "pet_transport.txt"
-      ],
+      "expected_docs": ["change_refund.txt", "pet_transport.txt"],
       "note": "改签费 + 宠物运费，跨两篇"
     },
     {
       "id": 41,
       "question": "金卡会员坐经济舱，带了一件 35 公斤的箱子，这个能直接托运吗、超重怎么收钱、能进休息室吗、里程按几倍算",
-      "expected_docs": [
-        "baggage_overweight.txt",
-        "lounge_access.txt",
-        "ffp_rules.txt"
-      ],
+      "expected_docs": ["baggage_overweight.txt", "lounge_access.txt", "ffp_rules.txt"],
       "note": "单件 32 公斤限制 + 超重费率 + 金卡准入 + 累积倍率，跨三篇"
     },
     {
       "id": 42,
       "question": "带 2 岁宝宝，摇篮怎么申请、推车能不能免费带、孩子吃什么要提前说吗",
-      "expected_docs": [
-        "infant_child.txt",
-        "baggage_allowance.txt",
-        "special_service.txt"
-      ],
+      "expected_docs": ["infant_child.txt", "baggage_allowance.txt", "special_service.txt"],
       "note": "婴儿摇篮 + 婴儿车额度 + 特殊餐食，跨三篇，问法与原文用词不重合"
     },
     {
       "id": 43,
       "question": "托运一只柯基，需要什么证明、箱子有什么尺寸要求、当天还能网上办登机吗",
-      "expected_docs": [
-        "pet_transport.txt",
-        "baggage_overweight.txt",
-        "checkin_rules.txt"
-      ],
+      "expected_docs": ["pet_transport.txt", "baggage_overweight.txt", "checkin_rules.txt"],
       "note": "检疫证明 + 三边 158 厘米限制 + 网上值机窗口，跨三篇"
     },
     {
       "id": 44,
       "question": "机械故障晚了 8 小时而且跨到凌晨，能赔多少、住宿谁掏钱、这期间能去哪待着",
-      "expected_docs": [
-        "delay_compensation.txt",
-        "lounge_access.txt"
-      ],
+      "expected_docs": ["delay_compensation.txt", "lounge_access.txt"],
       "note": "赔偿标准 + 住宿时段条件 + 休息室位置时间"
     },
     {
       "id": 45,
       "question": "200Wh 的移动电源能带吗、随身液体每瓶装多少、箱子尺寸上限是多少",
-      "expected_docs": [
-        "carryon_restrictions.txt",
-        "baggage_allowance.txt"
-      ],
+      "expected_docs": ["carryon_restrictions.txt", "baggage_allowance.txt"],
       "note": "锂电池分级 + 液体限制 + 随身尺寸 55×40×20"
     },
     {
       "id": 46,
       "question": "起飞前 3 小时想改到明天，要收多少、如果直接退呢、已经攒的里程还在吗",
-      "expected_docs": [
-        "change_refund.txt",
-        "ffp_rules.txt"
-      ],
+      "expected_docs": ["change_refund.txt", "ffp_rules.txt"],
       "note": "4 小时内改签 10% + 退票手续费 + 里程有效期"
     },
     {
       "id": 47,
       "question": "5 岁孩子单独飞可以吗，要提前多久申请、多少钱、要不要买占座票",
-      "expected_docs": [
-        "special_service.txt",
-        "infant_child.txt"
-      ],
+      "expected_docs": ["special_service.txt", "infant_child.txt"],
       "note": "无人陪伴 48 小时 + 200 元 + 儿童票占座"
     },
     {
       "id": 48,
       "question": "需要停机坪轮椅，柜台几点关、从哪个口上飞机",
-      "expected_docs": [
-        "special_service.txt",
-        "checkin_rules.txt",
-        "flight_mu5121.txt"
-      ],
+      "expected_docs": ["special_service.txt", "checkin_rules.txt", "flight_mu5121.txt"],
       "note": "WCHS 提前 24 小时 + 柜台关闭 45 分钟 + B12 登机口，跨三篇"
     },
     {
       "id": 49,
       "question": "打火机能塞托运行李里吗、单件最多多少公斤、斗牛犬能托运吗",
-      "expected_docs": [
-        "carryon_restrictions.txt",
-        "baggage_overweight.txt",
-        "pet_transport.txt"
-      ],
+      "expected_docs": ["carryon_restrictions.txt", "baggage_overweight.txt", "pet_transport.txt"],
       "note": "禁带品 + 32 公斤单件限制 + 短鼻犬拒运，跨三篇"
     },
     {
       "id": 50,
       "question": "银卡坐公务舱，800 公里以内的航线能攒多少、多久作废、够换一张票吗",
-      "expected_docs": [
-        "ffp_rules.txt"
-      ],
+      "expected_docs": ["ffp_rules.txt"],
       "note": "同一篇内三段信息：倍率、有效期、兑换起步"
     },
-    {
-      "id": 51,
-      "question": "我推了个 8 公斤的折叠小车，孩子 1 岁，这个推车要另外付钱吗",
-      "expected_doc": "baggage_allowance.txt",
-      "note": "转述题：问法不含「婴儿车」「免费托运」原词"
-    },
-    {
-      "id": 52,
-      "question": "起飞前三个半小时到机场，还来得及把箱子办掉吗",
-      "expected_doc": "checkin_rules.txt",
-      "note": "转述题：不含「值机」「柜台关闭」原词"
-    },
-    {
-      "id": 53,
-      "question": "飞机上能给手机充电吗，那种特别大容量的充电宝让不让带",
-      "expected_doc": "carryon_restrictions.txt",
-      "note": "转述题：不含「锂电池」「Wh」原词"
-    },
-    {
-      "id": 54,
-      "question": "晚点两个钟头，管饭吗",
-      "expected_doc": "delay_compensation.txt",
-      "note": "转述题：极短问句 + 口语，不含「延误 4 小时」「餐食补贴」"
-    },
-    {
-      "id": 55,
-      "question": "攒的里程放着不用会不会白瞎",
-      "expected_doc": "ffp_rules.txt",
-      "note": "转述题：不含「有效期」「过期作废」"
-    },
-    {
-      "id": 56,
-      "expected_doc": null,
-      "question": "带猫去日本要办哪些入境检疫手续",
-      "note": "负样本：宠物出境检疫，文档只写国内托运"
-    },
-    {
-      "id": 57,
-      "expected_doc": null,
-      "question": "托运的白酒最多能带几瓶",
-      "note": "负样本：酒类托运限额，语料没有"
-    },
-    {
-      "id": 58,
-      "expected_doc": null,
-      "question": "退票款几天能到信用卡上",
-      "note": "负样本：退款到账时效，语料只写手续费比例"
-    }
+
+    { "id": 51, "question": "我推了个 8 公斤的折叠小车，孩子 1 岁，这个推车要另外付钱吗", "expected_doc": "baggage_allowance.txt", "note": "转述题：问法不含「婴儿车」「免费托运」原词" },
+
+    { "id": 52, "question": "起飞前三个半小时到机场，还来得及把箱子办掉吗", "expected_doc": "checkin_rules.txt", "note": "转述题：不含「值机」「柜台关闭」原词" },
+
+    { "id": 53, "question": "飞机上能给手机充电吗，那种特别大容量的充电宝让不让带", "expected_doc": "carryon_restrictions.txt", "note": "转述题：不含「锂电池」「Wh」原词" },
+
+    { "id": 54, "question": "晚点两个钟头，管饭吗", "expected_doc": "delay_compensation.txt", "note": "转述题：极短问句 + 口语，不含「延误 4 小时」「餐食补贴」" },
+
+    { "id": 55, "question": "攒的里程放着不用会不会白瞎", "expected_doc": "ffp_rules.txt", "note": "转述题：不含「有效期」「过期作废」" },
+
+    { "id": 56, "expected_doc": null, "question": "带猫去日本要办哪些入境检疫手续", "note": "负样本：宠物出境检疫，文档只写国内托运" },
+    { "id": 57, "expected_doc": null, "question": "托运的白酒最多能带几瓶", "note": "负样本：酒类托运限额，语料没有" },
+    { "id": 58, "expected_doc": null, "question": "退票款几天能到信用卡上", "note": "负样本：退款到账时效，语料只写手续费比例" }
   ]
 }

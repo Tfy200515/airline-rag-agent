@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Database, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowRightLeft, Database, Plus, Trash2, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { deleteFile, uploadFile } from "@/lib/file-api";
@@ -10,6 +10,7 @@ import {
   deleteKnowledgeBase,
   listKnowledgeBaseFiles,
   listKnowledgeBases,
+  moveFilesIntoKnowledgeBase,
   type KnowledgeBase,
   type KnowledgeBaseFile,
 } from "@/lib/knowledge-base-api";
@@ -140,6 +141,22 @@ export default function KnowledgeBasePage() {
       if (selectedId) await Promise.all([loadFiles(selectedId), loadBases()]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "删除失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMoveFile(file: KnowledgeBaseFile, targetId: string) {
+    if (!targetId || targetId === selectedId) return;
+    const target = bases.find((base) => base.id === targetId);
+    if (!target) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await moveFilesIntoKnowledgeBase(targetId, [file.id]);
+      if (selectedId) await Promise.all([loadFiles(selectedId), loadBases()]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "移动失败");
     } finally {
       setBusy(false);
     }
@@ -289,6 +306,24 @@ export default function KnowledgeBasePage() {
                       </span>
                     </p>
                   </div>
+                  {bases.length > 1 && (
+                    <select
+                      className="border-border bg-background text-foreground/70 h-8 rounded-md border px-2 text-xs"
+                      value=""
+                      disabled={busy}
+                      onChange={(event) => void handleMoveFile(file, event.target.value)}
+                      aria-label="移动到其他知识库"
+                    >
+                      <option value="">移到…</option>
+                      {bases
+                        .filter((base) => base.id !== selectedId)
+                        .map((base) => (
+                          <option key={base.id} value={base.id}>
+                            {base.name}
+                          </option>
+                        ))}
+                    </select>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon"

@@ -1270,3 +1270,40 @@ started=2027-01-01T08:25:18  last_accept=2027-01-01T08:25:25  → PASS
 
 已知边界，记下来免得以后当新缺陷：socket 自身退避上限是 8 次、封顶 15 秒，约 83 秒后放弃；
 若故障持续超过 1 分钟，要等 10 分钟一次的 token 续期把新 token 写进 store，才能重建连接。
+
+### 16.17 前端 E2E：两层分工与本地跑法（`rag-v25.5`）
+
+E2E 现在分两层，各自回答不同问题：
+
+| 层 | 用例 | 在哪跑 | 需要什么 | 结果 |
+| --- | --- | --- | --- | --- |
+| `smoke` | 12 条（`auth.spec.ts` + `home.spec.ts`，不含 `@needs-backend`） | CI 的 `e2e-smoke` job，每次 push | 无后端 | 12 passed |
+| `@needs-backend` | 17 条（登录表单、会话、账号菜单、聊天收发、会话列表） | 只在本地 | 真后端 + 真实存在的账号 | 17 passed（串行 3.0m） |
+
+本地跑那 17 条（dev 模式，串行）：
+
+```bash
+cd frontend
+pkill -f "next dev"; pkill -f "next start"; sleep 2
+curl -s -m 2 -o /dev/null http://localhost:3000/login      # 必须连不上；还通就先杀掉占端口的进程
+bun dev > /tmp/fe-dev.log 2>&1 &
+for i in $(seq 1 90); do curl -sf -o /dev/null http://localhost:3000/login && break; sleep 2; done
+for u in /login /register /chat /; do curl -s -o /dev/null "http://localhost:3000$u"; done   # 预热按需编译
+PLAYWRIGHT_BASE_URL=http://localhost:3000 \
+TEST_USER_EMAIL=<真实账号> TEST_USER_PASSWORD=<密码> \
+bunx playwright test --project=chromium --grep @needs-backend --workers=1 --timeout=90000 --retries=0
+```
+
+#### 这轮踩到的五个坑（都伪装成"代码有 bug"）
+
+1. **SSR 可见 ≠ 可交互。** 生产构建首次打开时表单已经画出来了，`toBeVisible()` 立刻为真，但按钮上还没有 `onClick`；此时点提交走浏览器原生表单提交（`<form onSubmit>` 没有 `action`，默认 GET），整页刷回 `/login`、字段被清空——既没有 XHR 响应也没有错误文案，**密码还进了 URL**。所以 `auth.setup.ts` 改成直接打 `/api/auth/login` 拿 `Set-Cookie`；真要验表单的用例用 `waitForHydration()`（判据是 React 挂在 DOM 上的 `__reactFiber$` / `__reactProps$`）。
+2. **cookie 弹窗是 `role="dialog"`、`z-[55]`、底部固定**，会拦掉底部所有点击，报错是 `subtree intercepts pointer events`——很容易误读成"按钮点不到"。弹窗靠 `localStorage["cookie.consent"]` 决定显示与否，所以 setup 落盘前先写这个键，随 `storageState` 带进每条用例。
+3. **`.next` 不能混用。** `bun dev` 与 `next start` 共用同一个 `.next`：先 build 再跑 dev，`BUILD_ID` 就没了（`Could not find a production build`）；反过来 dev 期间起 `next start`，拿到的是旧构建的 HTML，指向已被删掉的 chunk，浏览器报 400、JS 不执行、页面永远不 hydrate。跑生产态前一律 `rm -rf .next && bun run build`。
+4. **端口要按 PID 清，清完必须验到"连不上"。** WSL 常没有 `fuser`，`pkill -f "next start"` 也匹配不到 bun 起的进程，于是新服务 `Exit 1`、旧进程继续应答——你以为在测新前端，其实在测旧进程。本项目真的发生过：`ai_agent_app_frontend` 容器占着 3000，某一轮的"15 passed"是在旧镜像上跑出来的，**不算验过**。
+5. **dev 的并发会把编译拖成超时。** 多 worker 同时首访不同页面，`goto` 等 `load` 满 30 秒就报"页面打不开"，其实是在编译。改成 `--workers=1`，并给 config 加 `navigationTimeout: 60_000`、`actionTimeout: 15_000`（只是上限，CI 的快速路径不受影响）。
+
+#### 一个不是代码缺陷的配置坑
+
+`AI_MODEL` 必须是 provider 真实存在的模型名。本项目曾配成 `Qwen/Qwen3.5-4B`（硅基流动上没有这个模型），表现是：WebSocket 握手成功、消息入库、会话正常，然后**什么都没发生**——请求永久挂住，既不返回答也不发 `error` 帧，UI 永远停在"停止生成"。排查方式：容器里 `GET {OPENAI_BASE_URL}/models` 核对模型名，再逐个 POST 试；换成 `Qwen/Qwen2.5-7B-Instruct` 后同一轮问答 2 秒完成。
+
+顺带记两个由此暴露的真缺陷（尚未修）：后端模型客户端没有请求超时，provider 卡住则 turn 永久挂死、连 `error` 帧都不发；前端 `use-chat.ts` 只在 WS 掉线时复位 `isProcessing`，没有超时兜底，UI 会一直停在"停止生成"。

@@ -34,6 +34,13 @@ export default defineConfig({
 
     /* Video recording on failure */
     video: "on-first-retry",
+
+    /* 导航与单步操作的等待上限。
+       dev server 要按需编译，首访一个页面往往十几秒；
+       默认 30s 的导航超时会把"编译中"误判成"页面打不开"，
+       把上限放宽（只是上限，不会拖慢正常路径）。 */
+    navigationTimeout: 60_000,
+    actionTimeout: 15_000,
   },
 
   /* Configure projects for major browsers */

@@ -1,8 +1,17 @@
 
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+
+/**
+ * 断言全部对齐应用里真实存在的可访问名：
+ * - 发送按钮 = sr-only 的 "Send message"（chat-input.tsx 末尾）
+ * - 处理中它被 "Stop generating" 顶替，所以"停止出现 → 再消失"就是一次完整收发
+ * - 消息正文只在 main 里断言：侧栏会话标题用的是同文案的 <span class="block truncate">，
+ *   不限定容器就会触发 strict mode —— 这是上一轮 4 条失败的共同原因
+ */
+const sendButton = (page: Page) => page.getByRole("button", { name: /send message/i });
+const stopButton = (page: Page) => page.getByRole("button", { name: /stop generating/i });
 
 test.describe("AI Chat", () => {
-  // Use authenticated state
   test.use({
     storageState: ".playwright/.auth/user.json",
   });
@@ -13,21 +22,13 @@ test.describe("AI Chat", () => {
 
   test.describe("Chat Interface", () => {
     test("should display chat container @needs-backend", async ({ page }) => {
-      // Chat container should be visible
       await expect(page.getByRole("main")).toBeVisible();
-
-      // Input should be present
-      const input = page.getByRole("textbox", { name: /message|type|ask/i }).or(
-        page.getByPlaceholder(/message|type|ask/i)
-      );
-      await expect(input).toBeVisible();
+      await expect(page.getByRole("textbox").first()).toBeVisible();
+      await expect(sendButton(page)).toBeVisible();
     });
 
     test("should have send button @needs-backend", async ({ page }) => {
-      const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
-        page.locator('button[type="submit"]')
-      );
-      await expect(sendButton).toBeVisible();
+      await expect(sendButton(page)).toBeVisible();
     });
 
     test("should allow typing a message @needs-backend", async ({ page }) => {
@@ -39,109 +40,81 @@ test.describe("AI Chat", () => {
 
   test.describe("Chat Functionality", () => {
     test("should send message and receive response @needs-backend", async ({ page }) => {
+      const userText = (t: string) => page.getByRole("paragraph").filter({ hasText: t });
       const input = page.getByRole("textbox").first();
-      const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
-        page.locator('button[type="submit"]')
-      );
 
-      // Send a message
       await input.fill("Hello!");
-      await sendButton.click();
+      await sendButton(page).click();
 
-      // User message should appear in chat
-      await expect(page.getByText("Hello!")).toBeVisible();
+      // 用户气泡（只在 main 里找，避免命中侧栏会话标题）
+      await expect(userText("Hello!")).toBeVisible();
 
-      // Wait for AI response (with reasonable timeout)
-      await expect(
-        page.locator("[data-role='assistant']").or(
-          page.getByText(/thinking|processing/i)
-        )
-      ).toBeVisible({ timeout: 30000 });
+      // 处理中：发送按钮被 "Stop generating" 替换 → 请求已发出、正在生成
+      await expect(stopButton(page)).toBeVisible({ timeout: 30000 });
+      // 生成结束：发送按钮回来 → 后端已返回并收尾
+      await expect(sendButton(page)).toBeVisible({ timeout: 90000 });
     });
 
     test("should show loading state while waiting for response @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
-      const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
-        page.locator('button[type="submit"]')
-      );
 
-      // Send a message
       await input.fill("What is 2 + 2?");
-      await sendButton.click();
+      await sendButton(page).click();
 
-      // Should show some loading indicator
-      await expect(
-        page.getByText(/thinking|loading|processing/i).or(
-          page.locator(".animate-pulse, .animate-spin")
-        )
-      ).toBeVisible();
+      // 真实的 loading 表现就是这颗"停止生成"按钮
+      await expect(stopButton(page)).toBeVisible({ timeout: 30000 });
     });
 
     test("should clear input after sending @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
-      const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
-        page.locator('button[type="submit"]')
-      );
 
       await input.fill("Test message");
-      await sendButton.click();
+      await sendButton(page).click();
 
-      // Input should be cleared
       await expect(input).toHaveValue("");
     });
   });
 
   test.describe("Message Display", () => {
     test("should display user messages correctly @needs-backend", async ({ page }) => {
+      const userText = (t: string) => page.getByRole("paragraph").filter({ hasText: t });
       const input = page.getByRole("textbox").first();
-      const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
-        page.locator('button[type="submit"]')
-      );
 
       await input.fill("My test message");
-      await sendButton.click();
+      await sendButton(page).click();
 
-      // Message should be styled as user message
-      const userMessage = page.locator("[data-role='user']").or(
-        page.getByText("My test message")
-      );
-      await expect(userMessage).toBeVisible();
+      await expect(userText("My test message")).toBeVisible();
     });
 
     test("should support multiple messages @needs-backend", async ({ page }) => {
+      const userText = (t: string) => page.getByRole("paragraph").filter({ hasText: t });
       const input = page.getByRole("textbox").first();
-      const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
-        page.locator('button[type="submit"]')
-      );
 
-      // Send first message
       await input.fill("First message");
-      await sendButton.click();
-      await expect(page.getByText("First message")).toBeVisible();
+      await sendButton(page).click();
+      await expect(userText("First message")).toBeVisible();
 
-      // Wait for response
-      await page.waitForTimeout(1000);
+      // 等一次完整收发结束，再发第二条
+      await expect(stopButton(page)).toBeVisible({ timeout: 30000 });
+      await expect(sendButton(page)).toBeVisible({ timeout: 90000 });
 
-      // Send second message
       await input.fill("Second message");
-      await sendButton.click();
-      await expect(page.getByText("Second message")).toBeVisible();
+      await sendButton(page).click();
 
-      // Both messages should be visible
-      await expect(page.getByText("First message")).toBeVisible();
-      await expect(page.getByText("Second message")).toBeVisible();
+      await expect(userText("Second message")).toBeVisible();
+      await expect(userText("First message")).toBeVisible();
     });
   });
 
   test.describe("Keyboard Navigation", () => {
     test("should send message on Enter key @needs-backend", async ({ page }) => {
+      const userText = (t: string) => page.getByRole("paragraph").filter({ hasText: t });
       const input = page.getByRole("textbox").first();
 
       await input.fill("Keyboard test");
       await input.press("Enter");
 
-      // Message should be sent
-      await expect(page.getByText("Keyboard test")).toBeVisible();
+      await expect(userText("Keyboard test")).toBeVisible();
     });
 
     test("should support Shift+Enter for new line @needs-backend", async ({ page }) => {
@@ -151,7 +124,6 @@ test.describe("AI Chat", () => {
       await input.press("Shift+Enter");
       await input.type("Line 2");
 
-      // Should contain multiline text (behavior may vary)
       const value = await input.inputValue();
       expect(value).toContain("Line 1");
     });
@@ -165,24 +137,16 @@ test.describe("Conversation Persistence", () => {
 
   test("should show conversation list @needs-backend", async ({ page }) => {
     await page.goto("/chat");
-
-    // Should have some way to view conversation history.
-    // List may or may not be visible depending on UI — just ensure the
-    // locator resolves without throwing.
-    void page.getByRole("list").or(page.locator("[data-testid='conversation-list']"));
+    // 侧栏会话列表落在 complementary 区域
+    await expect(page.getByRole("complementary")).toBeVisible();
   });
 
   test("should create new conversation @needs-backend", async ({ page }) => {
     await page.goto("/chat");
-
-    // Find new conversation button
-    const newChatButton = page.getByRole("button", { name: /new|create/i }).or(
-      page.getByText(/new chat/i)
-    );
-
+    const newChatButton = page.getByRole("button", { name: /new chat|new/i }).first();
     if (await newChatButton.isVisible()) {
       await newChatButton.click();
-      // Should start a new conversation
     }
+    await expect(page.getByRole("main")).toBeVisible();
   });
 });

@@ -151,31 +151,46 @@ LangGraph 编译时挂 `MemorySaver`，若 `thread_id` 用默认值 `"default"`�
 
 前置：Docker、Docker Compose、一个 SiliconFlow API Key。
 
+下面五步都在**你克隆下来的那个目录**里执行（示例目录名用 `airline-rag-agent`，
+换成你自己的路径即可；`cd ~/ai_agent_app` 里的路径在不同机器上不一样，别照抄）。
+
 ```bash
+# 0. 进入克隆目录
+cd airline-rag-agent
+
 # 1. 配置
 cp backend/.env.example backend/.env
-# 编辑 backend/.env，填入 OPENAI_API_KEY（SiliconFlow 的 key）
+# 编辑 backend/.env，填入 OPENAI_API_KEY（SiliconFlow 的 key）；其余默认值可不动
 
-# 2. 起后端栈（app / db / redis / celery 系列）
-cd ~/ai_agent_app && make dev
+# 2. 起后端栈（构建镜像 + app / db / redis / celery 系列）
+make dev
 
-# 3. 跑迁移
+# 3. 跑迁移（app 容器只是 uvicorn，不会自动迁移，这一步不能跳）
 docker compose -f docker-compose.dev.yml exec app alembic upgrade head
 
-# 4. 起前端（构建型镜像，改代码后必须 --build）
+# 4. 建第一个账号（不建就没有任何可以登录的账号）
+make seed
+
+# 5. 起前端（构建型镜像，改代码后必须 --build）
 docker compose -f docker-compose.frontend.yml up -d --build
 ```
+
+**一条命令版**：`make bootstrap` 等价于第 2–4 步（dev → migrate → seed），
+之后只需再执行第 5 步。
 
 访问：
 
 - 前端 `http://localhost:3000`
 - API 文档 `http://localhost:8000/docs`
 
-默认测试账号需自行注册或由种子脚本创建。
+种子账号为 `admin@example.com` / `admin123`（`make seed` 会打印这一行）。
+这是公开的默认口令，**只用于本地**，部署到任何真实环境前先改掉。
+想用自己的邮箱：`docker compose -f docker-compose.dev.yml exec app \
+ai_agent_app user create --email 你的邮箱 --password 你的密码 --superuser`。
 
 ### 6.1 你会看到什么
 
-四步起完，界面上能看到下面这些东西。图都是在本地真实环境里截的，不是设计稿。
+上面几步起完，界面上能看到下面这些东西。图都是在本地真实环境里截的，不是设计稿。
 
 **一张图看懂一次提问走完的链路与出口守卫：**
 

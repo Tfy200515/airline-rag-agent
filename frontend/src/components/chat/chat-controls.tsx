@@ -19,6 +19,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui";
 import { useConversationStore } from "@/stores";
 import { cn } from "@/lib/utils";
 
+import { useKBSelectionStore } from "@/stores/kb-selection-store";
+
 import { KBScopePanel } from "./kb-scope-panel";
 
 type ThinkingEffort = "off" | "low" | "medium" | "high";
@@ -84,15 +86,19 @@ export function ChatControls({
   const [effort, setEffort] = useState<ThinkingEffort>("off");
   const settingsOverridden = temperature !== null || effort !== "off";
 
+  const kbCount = useKBSelectionStore((s) => s.activeKBIds.length);
+
   const triggerSummary = useMemo(() => {
     const parts: string[] = [];
     if (selectedModel.value) parts.push(selectedModel.value);
     if (settingsOverridden) parts.push("Custom");
+    // 检索范围决定答案对错，面板收起时必须还能看见；否则用户会以为检索坏了。
+    if (kbCount > 0) parts.push(`${kbCount} KB`);
     return parts.length ? parts.join(" · ") : "Controls";
-  }, [selectedModel, settingsOverridden]);
+  }, [selectedModel, settingsOverridden, kbCount]);
 
   const hasOverrides =
-    selectedModel.value !== "" || settingsOverridden;
+    selectedModel.value !== "" || settingsOverridden || kbCount > 0;
 
   return (
     <Popover>

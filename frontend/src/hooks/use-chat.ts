@@ -361,6 +361,19 @@ export function useChat(options: UseChatOptions = {}) {
     // The hook only calls this on genuine drops (not deliberate disconnects),
     // and the ref keeps concurrent reconnect attempts from stampeding /me.
     onClose: () => {
+      // 生成中掉线，那一轮不会再收到 done/error 帧，isProcessing 必须在这里复位；
+      // 否则重连成功后发送仍被 isProcessing 挡住，用户只能刷新页面。
+      setIsProcessing(false);
+      if (currentMessageIdRef.current) {
+        const interruptedId = currentMessageIdRef.current;
+        updateMessage(interruptedId, (msg) => ({
+          ...msg,
+          content: msg.content
+            ? `${msg.content}\n\n（连接中断，这条回答可能不完整，可重新发送）`
+            : "（连接中断，未收到回答，可重新发送）",
+        }));
+        currentMessageIdRef.current = null;
+      }
       if (refreshingRef.current) return;
       refreshingRef.current = true;
       void (async () => {

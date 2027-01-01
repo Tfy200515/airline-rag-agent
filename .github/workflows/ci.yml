@@ -115,15 +115,46 @@ jobs:
         run: bun run test:coverage
         working-directory: frontend
 
-      - name: Install Playwright browsers
-        run: bunx playwright install --with-deps
+  # 前端 smoke：只依赖前端本身，必须真绿或真红（不再挂 continue-on-error）。
+  # 需要后端 / 模型 key 的用例统一标 @needs-backend，在本地有栈时跑。
+  e2e-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
         working-directory: frontend
 
-      # E2E 依赖真实后端与种子数据，CI 未提供；先作为信息产出，不阻断主链路。
-      - name: Run E2E tests
-        run: bun run test:e2e
+      - name: Build
+        run: bun run build
         working-directory: frontend
-        continue-on-error: true
+
+      - name: Install Playwright chromium
+        run: bunx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Start production server
+        run: |
+          bunx next start -p 3000 > /tmp/next.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://localhost:3000/login > /dev/null; then
+              echo "server is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "server did not come up in 80s"
+          tail -50 /tmp/next.log
+          exit 1
+        working-directory: frontend
+
+      - name: Run E2E smoke
+        run: bunx playwright test --project=smoke
+        working-directory: frontend
         env:
           CI: true
 

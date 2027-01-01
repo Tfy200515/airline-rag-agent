@@ -12,7 +12,7 @@ test.describe("AI Chat", () => {
   });
 
   test.describe("Chat Interface", () => {
-    test("should display chat container", async ({ page }) => {
+    test("should display chat container @needs-backend", async ({ page }) => {
       // Chat container should be visible
       await expect(page.getByRole("main")).toBeVisible();
 
@@ -23,14 +23,14 @@ test.describe("AI Chat", () => {
       await expect(input).toBeVisible();
     });
 
-    test("should have send button", async ({ page }) => {
+    test("should have send button @needs-backend", async ({ page }) => {
       const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
         page.locator('button[type="submit"]')
       );
       await expect(sendButton).toBeVisible();
     });
 
-    test("should allow typing a message", async ({ page }) => {
+    test("should allow typing a message @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
       await input.fill("Hello, AI assistant!");
       await expect(input).toHaveValue("Hello, AI assistant!");
@@ -38,7 +38,7 @@ test.describe("AI Chat", () => {
   });
 
   test.describe("Chat Functionality", () => {
-    test("should send message and receive response", async ({ page }) => {
+    test("should send message and receive response @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
       const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
         page.locator('button[type="submit"]')
@@ -59,7 +59,7 @@ test.describe("AI Chat", () => {
       ).toBeVisible({ timeout: 30000 });
     });
 
-    test("should show loading state while waiting for response", async ({ page }) => {
+    test("should show loading state while waiting for response @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
       const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
         page.locator('button[type="submit"]')
@@ -77,7 +77,7 @@ test.describe("AI Chat", () => {
       ).toBeVisible();
     });
 
-    test("should clear input after sending", async ({ page }) => {
+    test("should clear input after sending @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
       const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
         page.locator('button[type="submit"]')
@@ -92,7 +92,7 @@ test.describe("AI Chat", () => {
   });
 
   test.describe("Message Display", () => {
-    test("should display user messages correctly", async ({ page }) => {
+    test("should display user messages correctly @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
       const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
         page.locator('button[type="submit"]')
@@ -108,7 +108,7 @@ test.describe("AI Chat", () => {
       await expect(userMessage).toBeVisible();
     });
 
-    test("should support multiple messages", async ({ page }) => {
+    test("should support multiple messages @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
       const sendButton = page.getByRole("button", { name: /send|submit/i }).or(
         page.locator('button[type="submit"]')
@@ -134,7 +134,7 @@ test.describe("AI Chat", () => {
   });
 
   test.describe("Keyboard Navigation", () => {
-    test("should send message on Enter key", async ({ page }) => {
+    test("should send message on Enter key @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
 
       await input.fill("Keyboard test");
@@ -144,7 +144,7 @@ test.describe("AI Chat", () => {
       await expect(page.getByText("Keyboard test")).toBeVisible();
     });
 
-    test("should support Shift+Enter for new line", async ({ page }) => {
+    test("should support Shift+Enter for new line @needs-backend", async ({ page }) => {
       const input = page.getByRole("textbox").first();
 
       await input.fill("Line 1");
@@ -163,7 +163,7 @@ test.describe("Conversation Persistence", () => {
     storageState: ".playwright/.auth/user.json",
   });
 
-  test("should show conversation list", async ({ page }) => {
+  test("should show conversation list @needs-backend", async ({ page }) => {
     await page.goto("/chat");
 
     // Should have some way to view conversation history.
@@ -172,7 +172,7 @@ test.describe("Conversation Persistence", () => {
     void page.getByRole("list").or(page.locator("[data-testid='conversation-list']"));
   });
 
-  test("should create new conversation", async ({ page }) => {
+  test("should create new conversation @needs-backend", async ({ page }) => {
     await page.goto("/chat");
 
     // Find new conversation button

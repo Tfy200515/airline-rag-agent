@@ -238,6 +238,9 @@ ai_agent_app user create --email 你的邮箱 --password 你的密码 --superuse
 | 15 | 跑 `evaluate_answers.py` | 20 条关键事实全中、负样本声明"文档中不包含" |
 | 16 | `cd frontend && bun run test:coverage` | 7 文件 **43 passed**；`use-websocket.ts` 行覆盖 91.4%、`chat-store.ts` 76.5% |
 | 17 | `cd frontend && bun run type-check` | 无输出、退出码 0（CI 的 `test-frontend` 先卡这一步） |
+| 18 | `cd frontend && bun run build && bunx next start -p 3000` 起服务后，另开终端 `bunx playwright test --project=smoke` | **12 passed**（login 5 条 + home 7 条，不需要后端；CI 的 `e2e-smoke` job 跑同一组） |
+
+E2E 分两层：`smoke` project 只跑前端能独立验证的 12 条（`auth` 5 + `home` 7），CI 必须真绿；`chat.spec.ts` 和 `auth.spec.ts` 里需要真实后端 / 模型 key / 种子账号的用例统一标 `@needs-backend`，只在本地栈起来时跑（`bunx playwright test` 跑全量，`--grep @needs-backend` 只跑这些）。
 
 ## 八、已知限制
 

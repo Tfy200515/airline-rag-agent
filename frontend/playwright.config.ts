@@ -44,6 +44,18 @@ export default defineConfig({
       testMatch: /.*\.setup\.ts/,
     },
 
+    /* CI 最小集合：只需前端跑起来，不依赖后端与登录态。
+       CI 里这批必须真绿或真红，不再挂 continue-on-error。 */
+    {
+      name: "smoke",
+      testMatch: /(auth|home)\.spec\.ts/,
+      // 需要后端 / 模型 key 的用例不进 smoke，否则 CI 会红在环境缺失上。
+      grepInvert: /@needs-backend/,
+      use: {
+        ...devices["Desktop Chrome"],
+      },
+    },
+
     {
       name: "chromium",
       use: {

@@ -63,6 +63,7 @@ export function ChatContainer() {
     messages,
     isConnected,
     isProcessing,
+    isWaitingLong,
     sendMessage,
     stopGeneration,
     clearMessages,
@@ -216,6 +217,7 @@ export function ChatContainer() {
       messages={messages}
       isConnected={isConnected}
       isProcessing={isProcessing}
+      isWaitingLong={isWaitingLong}
       isLoadingConversation={
         currentConversationId !== null && isConversationLoading && messages.length === 0
       }
@@ -244,6 +246,8 @@ interface ChatUIProps {
   messages: import("@/types").ChatMessage[];
   isConnected: boolean;
   isProcessing: boolean;
+  /** 一轮里长时间没有新内容：把提示透给输入框，而不是让界面看起来卡死。 */
+  isWaitingLong?: boolean;
   /** True while a saved conversation is being loaded — show a skeleton, not empty state. */
   isLoadingConversation?: boolean;
   sendMessage: (
@@ -273,6 +277,7 @@ function ChatUI({
   messages,
   isConnected,
   isProcessing,
+  isWaitingLong,
   isLoadingConversation,
   sendMessage,
   onModelChange,
@@ -344,6 +349,7 @@ function ChatUI({
                   !!(pendingQuestions && pendingQuestions.length)
                 }
                 isProcessing={isProcessing}
+                slowHint={isWaitingLong}
                 onStop={onStop}
                 slashContext={slashContext}
                 commands={slashCommands}

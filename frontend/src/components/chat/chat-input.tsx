@@ -19,6 +19,8 @@ interface ChatInputProps {
   onSend: (message: string, fileIds?: string[], files?: FileUploadResponse[]) => void;
   disabled?: boolean;
   isProcessing?: boolean;
+  /** 一轮里很久没有新内容：给一句可见的等待提示，而不是让按钮静止地转。 */
+  slowHint?: boolean;
   /** When set, a stop control replaces the send button while processing. */
   onStop?: () => void;
   /** Local actions for slash commands. Wire from <ChatContainer>. */
@@ -31,6 +33,7 @@ export function ChatInput({
   onSend,
   disabled,
   isProcessing,
+  slowHint,
   onStop,
   slashContext,
   commands,
@@ -320,6 +323,13 @@ export function ChatInput({
             </div>
           )}
         </div>
+      )}
+
+      {slowHint && (
+        <p className="text-muted-foreground mb-1.5 flex items-center gap-1.5 text-xs" role="status">
+          <Spinner className="h-3 w-3" />
+          Still waiting for the model — no new content for 60s.
+        </p>
       )}
 
       <div className="flex items-end gap-2">

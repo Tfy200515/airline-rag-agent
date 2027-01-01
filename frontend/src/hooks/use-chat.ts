@@ -17,6 +17,19 @@ import type {
 import { WS_URL } from "@/lib/constants";
 import { setUrlParam } from "@/lib/utils";
 import { useConversationStore } from "@/stores";
+/**
+ * 一轮回答里连续多久没有任何帧，就把界面上「停止生成」旁边加一句「仍在等待」。
+ * 只提示，不复位：后端模型客户端的超时是 180 秒，60 秒时多半只是拥塞。
+ */
+export const SLOW_HINT_MS = 60_000;
+
+/**
+ * 一轮的最长等待。超过就复位 isProcessing 并给用户一句明确的收口提示。
+ * 必须大于后端模型客户端超时（langgraph_assistant.py 里的 timeout=180s），
+ * 否则会把「后端马上要发 error 帧」的正常路径提前打断。
+ */
+export const TURN_DEADLINE_MS = 200_000;
+
 /** A message the user typed while the agent was busy / socket offline.
  *  Held outside the chat history until the drainer ships it. */
 export interface QueuedMessage {
@@ -47,6 +60,9 @@ export function useChat(options: UseChatOptions = {}) {
   } = useChatStore();
 
   const [isProcessing, setIsProcessing] = useState(false);
+  // 长时间没有帧时置 true，界面上给一句「仍在等待模型响应」；
+  // 它不是错误状态，只是让「停止生成」看起来还在工作，而不是卡死。
+  const [isWaitingLong, setIsWaitingLong] = useState(false);
   // Held in a ref instead of state because the WS handler reads it
   // synchronously: events arriving in the same tick (e.g. model_request_start
   // + text_delta in one server flush) need to see the just-created message id
@@ -57,6 +73,11 @@ export function useChat(options: UseChatOptions = {}) {
     currentMessageIdRef.current = id;
   }, []);
   const currentGroupIdRef = useRef<string | null>(null);
+  // 看门狗用：上一帧到达的时间、本轮开始时间、以及发送函数与连接状态的最新值。
+  // 它们都要在 setInterval 的闭包里读到最新值，所以走 ref 而不是进 effect 依赖。
+  const lastFrameAtRef = useRef(0);
+  const turnStartedAtRef = useRef(0);
+  const sendFrameRef = useRef<(payload: Record<string, unknown>) => void>(() => {});
   // Outbound queue: messages typed while agent is busy / socket offline. Held
   // here (not in the chat history) so the UI can surface them as cancellable
   // "pending" entries above the input. The ref is the source of truth for the
@@ -71,6 +92,8 @@ export function useChat(options: UseChatOptions = {}) {
 
   const handleWebSocketMessage = useCallback(
     (event: MessageEvent) => {
+      // 任何一帧都算「后端还在动」，重置静默计时。
+      lastFrameAtRef.current = Date.now();
       const wsEvent: WSEvent = JSON.parse(event.data);
 
       const createNewMessage = (content: string): string => {
@@ -427,6 +450,62 @@ export function useChat(options: UseChatOptions = {}) {
     return () => disconnect();
   }, [accessToken, connect, disconnect]);
 
+  // 前端兜底：后端模型客户端已有 180 秒超时，正常路径下一定会收到 error 帧。
+  // 但如果后端进程本身卡死（send_event 阻塞、turn 协程被吞），前端什么也等不到，
+  // 界面会永久停在「停止生成」。这里在客户端侧补一个上限：静默 60 秒给提示，
+  // 整轮满 200 秒就自己收口，并顺手给后端发一次 stop。
+  useEffect(() => {
+    if (!isProcessing) {
+      setIsWaitingLong(false);
+      return;
+    }
+    turnStartedAtRef.current = Date.now();
+    lastFrameAtRef.current = Date.now();
+    setIsWaitingLong(false);
+
+    const timer = setInterval(() => {
+      const now = Date.now();
+      // 每秒重算，而不是只置 true：收到帧之后提示要能自己撤掉。
+      setIsWaitingLong(now - lastFrameAtRef.current >= SLOW_HINT_MS);
+      if (now - turnStartedAtRef.current < TURN_DEADLINE_MS) return;
+
+      clearInterval(timer);
+      const store = useChatStore.getState();
+      const stuckId = currentMessageIdRef.current;
+      const interrupted = "（等待超时：这一轮没有收到结束信号，可重新发送）";
+      if (stuckId) {
+        store.updateMessage(stuckId, (msg) => ({
+          ...msg,
+          isStreaming: false,
+          content: msg.content ? `${msg.content}\n\n${interrupted}` : interrupted,
+        }));
+      } else {
+        // 一帧都没收到，连助手气泡都还没建：补一条说明，
+        // 否则界面上只剩用户自己的问题停在那儿，看不出发生了什么。
+        store.addMessage({
+          id: nanoid(),
+          role: "assistant",
+          content: "（等待超时：这一轮没有收到任何响应，可重新发送）",
+          timestamp: new Date(),
+          isStreaming: false,
+          toolCalls: [],
+        });
+      }
+      currentMessageIdRef.current = null;
+      currentGroupIdRef.current = null;
+      setIsWaitingLong(false);
+      setIsProcessing(false);
+      // 顺手让后端别再算这一轮；离线时发了也没用，所以先看连接状态。
+      sendFrameRef.current({ type: "stop" });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [isProcessing]);
+
+  // 看门狗定时器里要用最新的 sendMessage，但把它放进 effect 依赖会让计时器
+  // 每次渲染都重建（连接状态一变就重置计时），所以只同步到 ref。
+  sendFrameRef.current = (payload) => sendMessage(payload);
+
   const doSend = useCallback(
     (content: string, fileIds?: string[], files?: ChatMessageFile[]) => {
       const userMessageId = nanoid();
@@ -565,6 +644,7 @@ export function useChat(options: UseChatOptions = {}) {
     messages,
     isConnected,
     isProcessing,
+    isWaitingLong,
     connect,
     disconnect,
     sendMessage: sendChatMessage,

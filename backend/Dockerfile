@@ -7,9 +7,15 @@ ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 
 # Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+# ghcr.io 在国内经常 TLS 握手超时，构建会死在第一步；改用 pip 装 wheel，
+# 索引可用 --build-arg PIP_INDEX_URL 覆盖（默认官方源，CI 不受影响）。
+ARG PIP_INDEX_URL=https://pypi.org/simple
+RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} uv
 ENV UV_COMPILE_BYTECODE=1
 ENV UV_LINK_MODE=copy
+# uv sync 的索引同样可覆盖，避免构建时回国绕一圈 pythonhosted。
+ARG UV_DEFAULT_INDEX=https://pypi.org/simple
+ENV UV_DEFAULT_INDEX=${UV_DEFAULT_INDEX}
 
 # Install dependencies
 RUN --mount=type=cache,target=/root/.cache/uv \

@@ -504,3 +504,44 @@ select active_knowledge_base_ids, updated_at from conversations order by updated
    顺手把它排除掉。
 3. **"没有证据"和"证据为假"是两件事**。这次是证据查错了对象，不是功能坏了。
    先确认自己在看哪一行，再决定要不要改代码——否则会在正确的地方"修"一个不存在的问题。
+
+
+## 附十八、依赖写在 try/except 里，等于没写依赖
+
+`file_upload.py` 里这两行的写法看起来"很稳"：
+
+```python
+try:
+    import pymupdf
+    ...
+except Exception as e:
+    logger.warning("PDF parsing failed: %s", e)
+    return None
+```
+
+它同时做坏了三件事：
+
+1. **依赖表里没有这个包**。`uv sync --no-dev` 不会装 `try/except` 里的东西，于是
+   容器里 `import` 必然失败；而失败被 `except` 收成 `None`，上层把 `None` 当成
+   "这份文件没有文本"，照常入库、照常返回 200。
+2. **一个 `except Exception` 吃掉整段功能**。PDF 表格那段用的是 `table.to_pandas()`，
+   pandas 也不在依赖里，于是每次都抛、每次都被 `pass` 跳过。日志级别是 warning，
+   默认看不到，功能等于不存在，但代码读起来是"支持表格"。
+3. **测试与验收都无法暴露它**。单测用 `importorskip` 会 skip，看着是绿的；接口返回
+   200 也看着是绿的。真正的判据只有一个：**问镜像里有没有这个库**，而不是问代码里
+   有没有这个函数。
+
+对应到这次的做法：写了一个容器内脚本 `verify_file_parse.py`，第一项就是
+`import pymupdf` 并打印版本号。它第一次跑就是 FAIL——那次 `docker build` 死在
+拉 `ghcr.io` 的 uv 镜像上，容器还是 15 小时前的旧容器，依赖根本没进去。这条失败
+比任何"我加好依赖了"的自我汇报都可信。
+
+还有一条容易误判的：**构建失败不等于服务没在跑**。`docker ps` 显示
+`Up 15 hours (healthy)`，看起来一切正常，实际是旧镜像在扛着。所以"我改了依赖，
+功能怎么没变化"这类问题，第一步永远是确认容器是不是刚起来的那个
+（`docker ps` 的 Up 时长、镜像 ID），而不是翻代码。
+
+顺带记一笔版本选择的道理：`pymupdf` 2.x 会连带 `pymupdf-layout`、`pymupdf4llm`、
+`onnxruntime`，光准备依赖就 15 分钟；我们只调 `get_text()` 和 `table.extract()`，
+钉在 `>=1.24,<2` 就够了。**功能需要什么版本，就装什么版本，不要接受"最新版顺便带的
+一整套模型运行时"。**

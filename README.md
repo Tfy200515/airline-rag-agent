@@ -1019,3 +1019,54 @@ docker compose -f docker-compose.dev.yml exec app \
   目前靠 `prep_kb_demo.py` 或 `moveFilesIntoKnowledgeBase` 接口代劳。
 - 后端重启后前端 WebSocket 不重连、也不提示，页面停在 `Thinking...`，
   需要手动刷新才会重新建立连接。
+
+### 16.13 PDF / DOCX 解析：从"目录里有文件"到"容器里真的跑"
+
+上传白名单里一直有 `application/pdf` 和 `docx`，`file_upload.py` 里也有解析函数，
+但这条链路从来没真正执行过。三处断点：
+
+1. **`pymupdf` / `python-docx` 只在 `try/except` 里 import，没写进依赖表**。
+   镜像执行 `uv sync --frozen --no-dev`，容器里两个库都不存在，`import` 抛异常被
+   自己的 `except` 吞成 `None`——接口照样 200、文件进了列表、零分块、问起来一条来源
+   都没有。
+2. **PDF 表格分支依赖 `table.to_pandas()`，而 `pandas` 也不在依赖里**，于是
+   `except Exception: pass` 每次都静默跳过，表格从未被提取。
+3. **DOCX 只读 `doc.paragraphs`**，表格单元格整段丢失；航司文档的行李额、运价恰好
+   都在表格里。
+
+修法：
+
+- 依赖补 `pymupdf>=1.24,<2`、`python-docx>=1.2.0`。**刻意不上 pymupdf 2.x**：
+  2.x 会拉进 `pymupdf-layout`、`pymupdf4llm`、`onnxruntime`，实测仅"准备依赖"就要
+  15 分 52 秒，而我们只用 `get_text()` 与 `table.extract()`。
+- PDF 表格改用 PyMuPDF 自带的 `table.extract()`，不再依赖 pandas。
+- DOCX 改为遍历 `doc.element.body`，段落与表格按文档顺序取回。
+- `upload()` 里 pdf/docx 解析出空文本时抛 `BadRequestError`，把"扫描件/图片型 PDF"
+  这件事说清楚，而不是留下一个永远检索不到的文件。
+
+验证（都不 mock，喂真实文件）：
+
+| 检查 | 手段 | 结果 |
+| --- | --- | --- |
+| 依赖真的在镜像里 | `eval_kit/verify_file_parse.py`（容器内） | `pymupdf 1.28.2`、`python-docx 1.2.0` |
+| PDF 文本层 | 合成两页 PDF | 两页文本都取回 |
+| 扫描件形状 | 无文字层 PDF | 解析 `None`，上传被拒并给出原因 |
+| DOCX 表格 | 段落 + 2x2 表格 | 取回 `经济舱`、`20 公斤` 两个单元格 |
+| 回归 | `tests/test_file_parse.py`（5 条） | 5 passed |
+
+容器的报告方式值得单说：脚本不依赖被测代码"自己说自己行"，缺库直接 FAIL；而单测里
+用的是 `importorskip`，缺库时是"跳过"，看起来也是绿的。这两者的区别就是"没运行到"
+和"通过"的区别。
+
+构建侧另修一处：`COPY --from=ghcr.io/astral-sh/uv:latest` 在国内经常 TLS 握手超时，
+构建第一步就死，镜像是旧的、功能自然不生效。改成 `pip install uv`，索引走
+`--build-arg`，默认仍是官方源（CI 不受影响）。本地构建命令：
+
+```bash
+docker compose -f docker-compose.dev.yml build app \
+  --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+  --build-arg UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+已知取舍：PDF 里既在文本块、又在表格里的内容会出现两次（`get_text("blocks")` 与
+`extract()` 各取一份）。对检索是冗余而非错误，暂不去重。

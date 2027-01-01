@@ -93,9 +93,13 @@ class FileUploadService:
                     tables = page.find_tables()
                     if tables and tables.tables:
                         for table in tables.tables:
-                            df = table.to_pandas()
-                            if not df.empty:
-                                texts.append(df.to_markdown(index=False))
+                            rows = table.extract()
+                            lines = [
+                                " | ".join((cell or "").strip() for cell in row)
+                                for row in rows or []
+                            ]
+                            if any(line.strip(" |") for line in lines):
+                                texts.append("\n".join(lines))
                 except Exception:
                     pass
             doc.close()
@@ -106,12 +110,30 @@ class FileUploadService:
 
     @staticmethod
     def _parse_docx_content(data: bytes) -> str | None:
-        """Extract text from DOCX."""
+        """Extract text from DOCX, keeping paragraphs and tables in body order.
+
+        ``doc.paragraphs`` alone drops every table cell, and airline documents
+        keep allowances and fares in tables, so walk the body instead.
+        """
         try:
             from docx import Document as DOCXDocument
+            from docx.table import Table
+            from docx.text.paragraph import Paragraph
 
             doc: Any = DOCXDocument(io.BytesIO(data))
-            return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+            parts: list[str] = []
+            for child in doc.element.body.iterchildren():
+                tag = str(child.tag)
+                if tag.endswith("}p"):
+                    text = Paragraph(child, doc).text.strip()
+                    if text:
+                        parts.append(text)
+                elif tag.endswith("}tbl"):
+                    for row in Table(child, doc).rows:
+                        cells = [cell.text.strip() for cell in row.cells]
+                        if any(cells):
+                            parts.append(" | ".join(cells))
+            return "\n".join(parts) if parts else None
         except Exception as e:
             logger.warning("DOCX parsing failed: %s", e)
             return None
@@ -135,6 +157,15 @@ class FileUploadService:
 
         file_type = self.classify_file(content_type or "", filename)
         parsed_content = await self.parse_content(file_data, file_type, content_type or "")
+        if file_type in {"pdf", "docx"} and not (parsed_content or "").strip():
+            # 解析不出文本还允许上传，等于给用户一个检索永远命中不到的文件：
+            # 列表里看得见、问起来一条来源都没有。扫描件要把原因说出来。
+            raise BadRequestError(
+                message=(
+                    "未能从该文件提取到文本，可能是扫描件或图片型 PDF；"
+                    "请上传含可复制文本的版本，或把关键页面截图后按图片处理。"
+                )
+            )
 
         storage = get_file_storage()
         storage_path = await storage.save(str(user_id), filename, file_data)

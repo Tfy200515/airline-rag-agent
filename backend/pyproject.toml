@@ -44,6 +44,8 @@ dependencies = [
     "click>=8.1.0",
     "tabulate>=0.9.0",
     "tqdm>=4.66.0",
+    "python-docx>=1.2.0",
+    "pymupdf>=1.24,<2",
 ]
 
 # PEP 735 dependency group — installed by `uv sync` / `uv sync --dev` and
@@ -67,6 +69,10 @@ ai_agent_app = "cli.commands:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[[tool.uv.index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["app", "cli"]

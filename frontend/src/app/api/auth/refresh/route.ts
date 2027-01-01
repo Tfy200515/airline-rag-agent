@@ -36,6 +36,7 @@ export async function POST(request: NextRequest) {
 
       return response;
     }
-    return NextResponse.json({ detail: "Internal server error" }, { status: 500 });
+    // 非 BackendApiError 说明后端不可达，不是刷新失败——保留 cookie，回 503 让客户端重试。
+    return NextResponse.json({ detail: "Backend unavailable" }, { status: 503 });
   }
 }

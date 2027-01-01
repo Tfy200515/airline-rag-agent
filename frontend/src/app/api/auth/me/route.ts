@@ -25,11 +25,17 @@ export async function GET(request: NextRequest) {
       const data = await fetchMe(accessToken);
       return NextResponse.json({ ...data, access_token: accessToken });
     } catch (error) {
-      if (!(error instanceof BackendApiError) || error.status !== 401) {
-        const status = error instanceof BackendApiError ? error.status : 500;
-        return NextResponse.json({ detail: "Failed to get user" }, { status });
+      if (error instanceof BackendApiError) {
+        // 后端明确拒绝：401 说明 access token 过期，下面用 refresh cookie 换新的；
+        // 其它 4xx/5xx 原样透传，别把它说成「用户没登录」。
+        if (error.status !== 401) {
+          return NextResponse.json({ detail: "Failed to get user" }, { status: error.status });
+        }
+      } else {
+        // 网络层失败（后端重启、端口未就绪）不是登出，也不是 500：
+        // 回 503 让客户端退避重试，否则它会停在「没 token → WS 连不上 → 永远思考中」。
+        return NextResponse.json({ detail: "Backend unavailable" }, { status: 503 });
       }
-      // 401 → fall through and try to refresh.
     }
   }
 

@@ -88,7 +88,7 @@ services:
     volumes:
       - ./backend/app:/app/app:ro
       - media_data:/app/media
-    command: celery -A app.worker.celery_app worker --loglevel=debug
+    command: celery -A app.worker.celery_app worker --loglevel=info
     env_file:
       - ./backend/.env
     environment:
@@ -117,7 +117,7 @@ services:
       disable: true
     volumes:
       - ./backend/app:/app/app:ro
-    command: celery -A app.worker.celery_app beat --loglevel=debug
+    command: celery -A app.worker.celery_app beat --loglevel=info
     env_file:
       - ./backend/.env
     environment:

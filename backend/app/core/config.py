@@ -155,7 +155,9 @@ class Settings(BaseSettings):
     AI_FRAMEWORK: str = "langgraph"
     LLM_PROVIDER: str = "openai"
 
-    LANGCHAIN_TRACING_V2: bool = True
+    # Off by default: without LANGCHAIN_API_KEY this would spam 401s on every run.
+    # Turn it on explicitly (LANGCHAIN_TRACING_V2=true) when you have a key.
+    LANGCHAIN_TRACING_V2: bool = False
     LANGCHAIN_API_KEY: str | None = None
     LANGCHAIN_PROJECT: str = "ai_agent_app"
     LANGCHAIN_ENDPOINT: str = "https://api.smith.langchain.com"

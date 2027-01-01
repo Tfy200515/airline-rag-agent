@@ -232,22 +232,31 @@ ai_agent_app user create --email 你的邮箱 --password 你的密码 --superuse
 | 13 | 跑 `evaluate_retrieval.py` | recall@1 = 0.9375、recall@3 = 1.0、负样本 3/3 |
 | 14 | 跑多跳题 Q36-Q40 | `multi_hop_all_hit = 1.0`，两篇文档均进 top-5 |
 | 15 | 跑 `evaluate_answers.py` | 20 条关键事实全中、负样本声明"文档中不包含" |
+| 16 | `cd frontend && bun run test:coverage` | 7 文件 **43 passed**；`use-websocket.ts` 行覆盖 91.4%、`chat-store.ts` 76.5% |
+| 17 | `cd frontend && bun run type-check` | 无输出、退出码 0（CI 的 `test-frontend` 先卡这一步） |
 
 ## 八、已知限制
 
 - **没有真实航班数据源**：登机口、航班状态等信息只能来自用户上传的文档，不能查询实时航班动态。要接实时数据需引入航司/机场 API 或第三方数据服务。
 - **迁移 0029 之前的老消息没有引用映射**：`citations` 现在随助手消息落库，刷新后新回答的 `[n]` 仍可点开（见第十三节）；但迁移之前落库的历史消息 `citations` 为 `null`，仍退回纯文本编号，要回填才能补上。
-- **未做切块策略调优**：当前按固定长度切分，长文档的段落完整性未优化（如按标题/语义边界切）。
-- **无多知识库概念**：`knowledge_bases` 那支迁移已随脚手架生成、并串在迁移链上，但 `enable_teams` / `enable_rag` 未开启，迁移被 feature flag 跳过；当前按「我的全部文档」单一集合检索。
+- **未做切块策略调优**：当前按 `500/80` 固定长度切分（`services/embedding.py`）。这是评估后主动不做，不是漏项——`eval_kit/corpus` 共 12 篇、合计 5386 字节（每篇 358–510 字节），一文件即一分块，换策略在物理上不可观测（见 16.15）。
+- **同机不能并存两个克隆**：`docker-compose.dev.yml` 的 `container_name` 写死为 `ai_agent_app_backend` / `ai_agent_app_celery_worker` / `ai_agent_app_celery_beat`，镜像 tag `ai_agent_app_backend:dev` 也被共用。第二个克隆启动会撞名并覆盖镜像。要在同一台机器上换一份跑，先 `make dev-down` 再起另一份。
 - **单机部署**：Docker 装在 WSL 内，关掉终端后 WSL 虚拟机会带走全部容器；生产环境需改为 `restart: unless-stopped` + systemd 或 Docker Desktop。
 
 ## 九、后续计划
 
+真正还欠的只有两件：
+
 1. 老消息引用回填：为迁移 0029 之前落库的消息补 `citations`（按 `content` 里的编号重查，或重跑一次检索），让更早的历史会话也能点开
-2. 查询分解：复合问题拆子查询分别检索再合并，验证 `top_k = 3` 下能否保住多跳全命中
-3. 切块优化：按语义/标题边界切分，重叠窗口
-4. 多文档类型：PDF / DOCX 解析接入（已有白名单，未验证解析质量）
-5. 工具扩展：具备真实数据源后再接航班状态查询
+2. 工具扩展：等具备真实数据源（航司/机场 API 或第三方航班数据服务，需资质与合同）后再接航班状态查询
+
+已评估、明确不做（理由留在文档里，避免被读成漏项）：
+
+- 查询分解：58 题里多跳 14/14 全中、无一道掉出 top-k，拆子查询没有可观测收益（16.15）
+- 切块优化：一文件一分块，调策略不可观测（16.15）
+- PDF / DOCX 解析：已完成并在容器里验证过（16.13），不再是待办
+- 航司专用工具：没有真实数据源时只能是造数据的玩具
+- `api-client` 单测：141 行薄封装，测了只能证明 `fetch` 被调用过，证明不了对错（`chat-store` / `use-websocket` 已覆盖真正有状态的部分）
 
 ## 十、检索评测（Retrieval Evaluation）
 

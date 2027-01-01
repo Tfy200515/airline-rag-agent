@@ -2,8 +2,6 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import { useQuery } from "@tanstack/react-query";
-import { qk } from "@/lib/query-keys";
 import { useChat } from "@/hooks";
 import { ChatControls } from "./chat-controls";
 import { ChatEmptyState } from "./chat-empty-state";
@@ -14,7 +12,7 @@ import { MessageList } from "./message-list";
 import { PendingMessages } from "./pending-messages";
 import { ToolApprovalDialog } from "./tool-approval-dialog";
 import { QuestionPrompt } from "@/components/ui";
-import type { PendingApproval, AskUserQuestion, AskUserAnswer, Decision, Conversation } from "@/types";
+import type { PendingApproval, AskUserQuestion, AskUserAnswer, Decision } from "@/types";
 import { buildAssistantParts } from "@/lib/conversation-to-chat";
 import { useConversationStore, useChatStore, useKBSelectionStore } from "@/stores";
 import { useConversations } from "@/hooks";
@@ -29,21 +27,22 @@ export function ChatContainer() {
     isLoading: isConversationLoading,
   } = useConversationStore();
   const { addMessage: addChatMessage } = useChatStore();
-  const { fetchConversations, updateActiveKBs } = useConversations();
+  const {
+    fetchConversations,
+    updateActiveKBs,
+    conversations: conversationList,
+  } = useConversations();
   const prevConversationIdRef = useRef<string | null | undefined>(undefined);
 
   const handleConversationCreated = useCallback(() => {
     fetchConversations();
   }, [fetchConversations]);
 
-  // Same query key as the sidebar, so this joins the existing cache instead of
-  // firing a second list request. It has to be read here and not inside the
-  // picker: a stale scope is dangerous even when the picker is never opened,
-  // because it is sent with the next message and would overwrite the server's.
-  const { data: conversationList } = useQuery<Conversation[]>({
-    queryKey: qk.conversations.list(),
-    staleTime: 30_000,
-  });
+  // 列表走 useConversations()，和侧栏同一个 query 键、同一个 queryFn。
+  // 不要在这里另开一个只写 queryKey 的 useQuery 观察者：那样没有 queryFn，
+  // 谁先挂载谁决定这个 query 的取数函数，先挂上的是这一句时就报
+  // "No queryFn was passed as an option"，列表静默为空（拿不到库选择，会在
+  // 下一句把服务端的值覆盖掉）。
   const hydrateKBSelection = useKBSelectionStore((s) => s.hydrateFromConversation);
   useEffect(() => {
     if (!currentConversationId) return;

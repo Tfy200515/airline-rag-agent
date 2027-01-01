@@ -1307,3 +1307,25 @@ bunx playwright test --project=chromium --grep @needs-backend --workers=1 --time
 `AI_MODEL` 必须是 provider 真实存在的模型名。本项目曾配成 `Qwen/Qwen3.5-4B`（硅基流动上没有这个模型），表现是：WebSocket 握手成功、消息入库、会话正常，然后**什么都没发生**——请求永久挂住，既不返回答也不发 `error` 帧，UI 永远停在"停止生成"。排查方式：容器里 `GET {OPENAI_BASE_URL}/models` 核对模型名，再逐个 POST 试；换成 `Qwen/Qwen2.5-7B-Instruct` 后同一轮问答 2 秒完成。
 
 顺带记两个由此暴露的真缺陷（尚未修）：后端模型客户端没有请求超时，provider 卡住则 turn 永久挂死、连 `error` 帧都不发；前端 `use-chat.ts` 只在 WS 掉线时复位 `isProcessing`，没有超时兜底，UI 会一直停在"停止生成"。
+
+### 16.18 构建的隐藏联网依赖：`next/font/google`（`rag-v25.6`）
+
+CI 的 `e2e-smoke` 在 **build 阶段**崩过一次：
+
+```
+src/app/layout.tsx
+An error occurred in `next/font`.
+TypeError: Cannot read properties of null (reading '1')
+    at @next/font/google/loader.js:122
+> Build failed because of webpack errors
+```
+
+同一份代码上一次 run 能过、这一次过不了——因为 `layout.tsx` 用 `next/font/google` 引了三款字体
+（Bricolage Grotesque / Inter / Geist Mono），构建时要访问 `fonts.googleapis.com`；runner 一旦拿不到
+字体数据，font loader 就直接崩，整次 run 停在 build，跟测试一点关系都没有。
+
+改法：把这三款字体的 latin 子集 woff2（8 个文件，共 328KB）收进 `src/app/fonts/`，改用 `next/font/local`。
+字体文件本身没变，渲染不变；构建完全离线，不再看网络运气。
+
+记一条通用判断：**"上次能过这次不能过"且报错位置在依赖外部资源的构建步骤**，先怀疑网络依赖，
+不要先怀疑自己刚改的代码。

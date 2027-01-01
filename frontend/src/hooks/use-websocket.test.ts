@@ -49,6 +49,16 @@ class FakeWebSocket {
   }
 }
 
+/**
+ * tsconfig 开了 noUncheckedIndexedAccess，`instances[n]` 的类型是
+ * `FakeWebSocket | undefined`；这里显式断言，避免每处都写 `!`。
+ */
+function socketAt(index: number): FakeWebSocket {
+  const ws = FakeWebSocket.instances[index];
+  if (!ws) throw new Error(`expected a socket at index ${index}, got none`);
+  return ws;
+}
+
 describe("useWebSocket", () => {
   beforeEach(() => {
     FakeWebSocket.instances = [];
@@ -68,11 +78,10 @@ describe("useWebSocket", () => {
     );
 
     act(() => result.current.connect());
-    const ws = FakeWebSocket.instances[0];
-    act(() => ws.openUp());
+    act(() => socketAt(0).openUp());
     expect(result.current.isConnected).toBe(true);
 
-    act(() => ws.drop(4001));
+    act(() => socketAt(0).drop(4001));
     expect(result.current.isConnected).toBe(false);
     expect(onClose).toHaveBeenCalledTimes(1);
 
@@ -89,9 +98,9 @@ describe("useWebSocket", () => {
     );
 
     act(() => result.current.connect());
-    act(() => FakeWebSocket.instances[0].openUp());
+    act(() => socketAt(0).openUp());
 
-    act(() => FakeWebSocket.instances[0].drop(1006));
+    act(() => socketAt(0).drop(1006));
     act(() => {
       vi.advanceTimersByTime(99);
     });
@@ -101,7 +110,7 @@ describe("useWebSocket", () => {
     });
     expect(FakeWebSocket.instances).toHaveLength(2); // 第 1 次重连：100ms
 
-    act(() => FakeWebSocket.instances[1].drop(1006));
+    act(() => socketAt(1).drop(1006));
     act(() => {
       vi.advanceTimersByTime(199);
     });
@@ -118,21 +127,21 @@ describe("useWebSocket", () => {
     );
 
     act(() => result.current.connect());
-    act(() => FakeWebSocket.instances[0].openUp());
+    act(() => socketAt(0).openUp());
 
-    act(() => FakeWebSocket.instances[0].drop(1006));
+    act(() => socketAt(0).drop(1006));
     act(() => {
       vi.advanceTimersByTime(10);
     });
     expect(FakeWebSocket.instances).toHaveLength(2);
 
-    act(() => FakeWebSocket.instances[1].drop(1006));
+    act(() => socketAt(1).drop(1006));
     act(() => {
       vi.advanceTimersByTime(20);
     });
     expect(FakeWebSocket.instances).toHaveLength(3);
 
-    act(() => FakeWebSocket.instances[2].drop(1006));
+    act(() => socketAt(2).drop(1006));
     act(() => {
       vi.advanceTimersByTime(10000);
     });
@@ -144,7 +153,7 @@ describe("useWebSocket", () => {
     const { result } = renderHook(() => useWebSocket({ url: "ws://test/agent", onClose }));
 
     act(() => result.current.connect());
-    act(() => FakeWebSocket.instances[0].openUp());
+    act(() => socketAt(0).openUp());
 
     act(() => result.current.disconnect());
     act(() => {
@@ -156,20 +165,20 @@ describe("useWebSocket", () => {
 
     expect(onClose).not.toHaveBeenCalled();
     expect(FakeWebSocket.instances).toHaveLength(1);
-    expect(FakeWebSocket.instances[0].onclose).toBeNull(); // 拆除前先摘 handler
+    expect(socketAt(0).onclose).toBeNull(); // 拆除前先摘 handler
   });
 
   it("未断开时 send 走 JSON 序列化，断线后静默丢弃（不抛错）", () => {
     const { result } = renderHook(() => useWebSocket({ url: "ws://test/agent" }));
 
     act(() => result.current.connect());
-    act(() => FakeWebSocket.instances[0].openUp());
+    act(() => socketAt(0).openUp());
 
     act(() => result.current.sendMessage({ type: "chat", content: "hi" }));
-    expect(FakeWebSocket.instances[0].sent).toEqual(['{"type":"chat","content":"hi"}']);
+    expect(socketAt(0).sent).toEqual(['{"type":"chat","content":"hi"}']);
 
-    act(() => FakeWebSocket.instances[0].drop(1000));
+    act(() => socketAt(0).drop(1000));
     expect(() => act(() => result.current.sendMessage({ type: "chat" }))).not.toThrow();
-    expect(FakeWebSocket.instances[0].sent).toHaveLength(1);
+    expect(socketAt(0).sent).toHaveLength(1);
   });
 });

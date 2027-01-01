@@ -162,21 +162,17 @@ cd airline-rag-agent
 cp backend/.env.example backend/.env
 # 编辑 backend/.env，填入 OPENAI_API_KEY（SiliconFlow 的 key）；其余默认值可不动
 
-# 2. 起后端栈（构建镜像 + app / db / redis / celery 系列）
+# 2. 起后端栈（构建镜像、起服务、并自动跑 alembic 迁移到 head）
 make dev
 
-# 3. 跑迁移（app 容器只是 uvicorn，不会自动迁移，这一步不能跳）
-docker compose -f docker-compose.dev.yml exec app alembic upgrade head
-
-# 4. 建第一个账号（不建就没有任何可以登录的账号）
+# 3. 建第一个账号（不建就没有任何可以登录的账号）
 make seed
 
-# 5. 起前端（构建型镜像，改代码后必须 --build）
+# 4. 起前端（构建型镜像，改代码后必须 --build）
 docker compose -f docker-compose.frontend.yml up -d --build
 ```
 
-**一条命令版**：`make bootstrap` 等价于第 2–4 步（dev → migrate → seed），
-之后只需再执行第 5 步。
+**一条命令版**：`make bootstrap` 等价于第 2–3 步（dev → seed），之后只需再执行第 4 步。
 
 访问：
 

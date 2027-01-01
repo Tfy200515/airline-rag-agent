@@ -62,14 +62,9 @@ seed:
 		&& echo "  ✅ Admin created. Login at http://localhost:8000/admin"; \
 	fi
 
-# Apply migrations inside the running app container. `make dev` deliberately does
-# not run them (the container just starts uvicorn), so a fresh database needs this
-# explicitly — without it `make seed` fails on the missing users table.
-migrate:
-	docker compose -f docker-compose.dev.yml exec -T app alembic upgrade head
-
 # Convenience: bootstrap a fresh checkout end-to-end.
-bootstrap: dev migrate seed
+# `dev` already applies migrations (`ai_agent_app db upgrade`), so seed can follow it.
+bootstrap: dev seed
 
 dev-down:
 	docker compose -f docker-compose.dev.yml $(COMPOSE_DEV_PROFILES) down

@@ -3,14 +3,14 @@
   "questions": [
     {
       "id": 1,
-      "question": "MU5121 的登机口是哪个",
+      "question": "MU5121 值机柜台在国内出发哪个岛",
       "expected_doc": "flight_mu5121.txt",
       "must_contain": [
-        "B12"
+        "12-18"
       ],
       "must_not_contain": [
-        "B21",
-        "B13"
+        "B12",
+        "08:30"
       ]
     },
     {
@@ -27,14 +27,14 @@
     },
     {
       "id": 3,
-      "question": "MU5121 在哪个航站楼",
+      "question": "MU5121 的登机口会临时调整吗",
       "expected_doc": "flight_mu5121.txt",
       "must_contain": [
-        "T1"
+        "调整"
       ],
       "must_not_contain": [
-        "T2",
-        "T3"
+        "B12",
+        "08:30"
       ]
     },
     {

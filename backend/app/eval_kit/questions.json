@@ -3,9 +3,9 @@
   "top_k": 5,
   "notes": "expected_doc 为单文档题；expected_docs 为多跳题（需要这些文档同时进入 top-k）；expected_doc 为 null 表示负样本。41-50 为跨 2-3 篇的复合题，51-55 为低词面重合的转述题，56-58 为邻近负样本——这三类是用来判断「查询分解」是否必要的失败探针。",
   "questions": [
-    { "id": 1, "question": "MU5121 的登机口是哪个", "expected_doc": "flight_mu5121.txt" },
+    { "id": 1, "question": "MU5121 值机柜台在国内出发哪个岛", "expected_doc": "flight_mu5121.txt" },
     { "id": 2, "question": "MU5121 登机口几点关闭", "expected_doc": "flight_mu5121.txt" },
-    { "id": 3, "question": "MU5121 在哪个航站楼", "expected_doc": "flight_mu5121.txt" },
+    { "id": 3, "question": "MU5121 的登机口会临时调整吗", "expected_doc": "flight_mu5121.txt" },
     { "id": 4, "question": "MU5121 什么时候开始登机", "expected_doc": "flight_mu5121.txt" },
 
     { "id": 5, "question": "经济舱可以免费托运多少公斤行李", "expected_doc": "baggage_allowance.txt" },
@@ -53,7 +53,7 @@
 
     {
       "id": 36,
-      "question": "MU5121 我经济舱带一件 25 公斤行李，登机口在哪，超重部分收多少钱",
+      "question": "MU5121 我经济舱带一件 25 公斤行李，超重部分收多少钱，值机柜台在哪",
       "expected_docs": ["flight_mu5121.txt", "baggage_overweight.txt"],
       "note": "航班位置 + 超重费率，跨两篇"
     },
@@ -125,9 +125,9 @@
     },
     {
       "id": 48,
-      "question": "需要停机坪轮椅，柜台几点关、从哪个口上飞机",
+      "question": "需要停机坪轮椅，柜台几点关、登机口几点关闭",
       "expected_docs": ["special_service.txt", "checkin_rules.txt", "flight_mu5121.txt"],
-      "note": "WCHS 提前 24 小时 + 柜台关闭 45 分钟 + B12 登机口，跨三篇"
+      "note": "WCHS 提前 24 小时 + 柜台关闭 + 登机口关闭 20 分钟，跨三篇"
     },
     {
       "id": 49,

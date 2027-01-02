@@ -1,0 +1,552 @@
+{
+  "_note": "模拟数据，由 eval_kit/gen_itineraries.py 生成，不是真实航班。",
+  "_simulated": true,
+  "_date": "2027-01-05",
+  "_seed": 20270105,
+  "_profile": "normal",
+  "_profile_note": "实测分布（默认）",
+  "_data_contract": "gen-v2-bts-calibrated",
+  "flights": {
+    "HO1960": {
+      "date": "2027-01-05",
+      "status": "departed",
+      "dep_scheduled": "18:35",
+      "arr_scheduled": "20:15",
+      "origin": "KWL",
+      "destination": "KMG",
+      "dep_terminal": "T3",
+      "arr_terminal": "T3",
+      "dep_gate": "A32",
+      "dep_actual": "19:04"
+    },
+    "CZ3009": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "16:35",
+      "arr_scheduled": "19:35",
+      "origin": "KWL",
+      "destination": "TSN",
+      "dep_terminal": "T2",
+      "arr_terminal": "T3",
+      "dep_gate": "D23"
+    },
+    "SC5033": {
+      "date": "2027-01-05",
+      "status": "delayed",
+      "dep_scheduled": "18:05",
+      "arr_scheduled": "21:05",
+      "origin": "KWL",
+      "destination": "TSN",
+      "dep_terminal": "T3",
+      "arr_terminal": "T3",
+      "dep_gate": "C12",
+      "delay_minutes": 47,
+      "dep_estimated": "18:52",
+      "arr_estimated": "21:52"
+    },
+    "MU5786": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "18:10",
+      "arr_scheduled": "20:35",
+      "origin": "KWL",
+      "destination": "SHA",
+      "dep_terminal": "T2",
+      "arr_terminal": "T3",
+      "dep_gate": "B03"
+    },
+    "MF8929": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "19:15",
+      "arr_scheduled": "21:05",
+      "origin": "KWL",
+      "destination": "WUH",
+      "dep_terminal": "T1",
+      "arr_terminal": "T3",
+      "dep_gate": "A28"
+    },
+    "GS7942": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "17:00",
+      "arr_scheduled": "18:40",
+      "origin": "KWL",
+      "destination": "KMG",
+      "dep_terminal": "T2",
+      "arr_terminal": "T1",
+      "dep_gate": "B31"
+    },
+    "GS8288": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "07:50",
+      "arr_scheduled": "09:20",
+      "origin": "KWL",
+      "destination": "CKG",
+      "dep_terminal": "T1",
+      "arr_terminal": "T2",
+      "dep_gate": "A21"
+    },
+    "3U8951": {
+      "date": "2027-01-05",
+      "status": "delayed",
+      "dep_scheduled": "13:40",
+      "arr_scheduled": "15:30",
+      "origin": "KWL",
+      "destination": "WUH",
+      "dep_terminal": "T2",
+      "arr_terminal": "T2",
+      "dep_gate": "A25",
+      "delay_minutes": 56,
+      "dep_estimated": "14:36",
+      "arr_estimated": "16:26"
+    },
+    "CA2381": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "20:35",
+      "arr_scheduled": "22:45",
+      "origin": "KWL",
+      "destination": "XIY",
+      "dep_terminal": "T1",
+      "arr_terminal": "T2",
+      "dep_gate": "A22"
+    },
+    "3U9014": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "09:40",
+      "arr_scheduled": "11:25",
+      "origin": "KWL",
+      "destination": "CTU",
+      "dep_terminal": "T3",
+      "arr_terminal": "T1",
+      "dep_gate": "C14"
+    },
+    "MF8385": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "09:20",
+      "arr_scheduled": "11:50",
+      "origin": "KWL",
+      "destination": "PVG",
+      "dep_terminal": "T1",
+      "arr_terminal": "T2",
+      "dep_gate": "C32"
+    },
+    "3U9124": {
+      "date": "2027-01-05",
+      "status": "departed",
+      "dep_scheduled": "08:55",
+      "arr_scheduled": "12:15",
+      "origin": "KWL",
+      "destination": "PKX",
+      "dep_terminal": "T1",
+      "arr_terminal": "T2",
+      "dep_gate": "C30",
+      "dep_actual": "09:25"
+    },
+    "CZ3096": {
+      "date": "2027-01-05",
+      "status": "departed",
+      "dep_scheduled": "13:35",
+      "arr_scheduled": "15:20",
+      "origin": "KWL",
+      "destination": "CTU",
+      "dep_terminal": "T1",
+      "arr_terminal": "T2",
+      "dep_gate": "B23",
+      "dep_actual": "13:34"
+    },
+    "CA2526": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "18:45",
+      "arr_scheduled": "20:55",
+      "origin": "KWL",
+      "destination": "HGH",
+      "dep_terminal": "T1",
+      "arr_terminal": "T2",
+      "dep_gate": "B25"
+    },
+    "MU5749": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "18:25",
+      "arr_scheduled": "21:30",
+      "origin": "KWL",
+      "destination": "TAO",
+      "dep_terminal": "T2",
+      "arr_terminal": "T1",
+      "dep_gate": "D29"
+    },
+    "CA2088": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "13:00",
+      "arr_scheduled": "15:20",
+      "origin": "KWL",
+      "destination": "CGO",
+      "dep_terminal": "T1",
+      "arr_terminal": "T2",
+      "dep_gate": "D13"
+    },
+    "MU5576": {
+      "date": "2027-01-05",
+      "status": "delayed",
+      "dep_scheduled": "17:55",
+      "arr_scheduled": "19:45",
+      "origin": "KWL",
+      "destination": "TFU",
+      "dep_terminal": "T1",
+      "arr_terminal": "T3",
+      "dep_gate": "C02",
+      "delay_minutes": 17,
+      "dep_estimated": "18:12",
+      "arr_estimated": "20:02"
+    },
+    "SC4819": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "14:55",
+      "arr_scheduled": "17:00",
+      "origin": "KWL",
+      "destination": "NKG",
+      "dep_terminal": "T2",
+      "arr_terminal": "T2",
+      "dep_gate": "A10"
+    },
+    "HO1580": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "08:55",
+      "arr_scheduled": "11:00",
+      "origin": "KWL",
+      "destination": "NKG",
+      "dep_terminal": "T1",
+      "arr_terminal": "T1",
+      "dep_gate": "C29"
+    },
+    "GS8210": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "20:00",
+      "arr_scheduled": "22:10",
+      "origin": "KWL",
+      "destination": "HGH",
+      "dep_terminal": "T3",
+      "arr_terminal": "T1",
+      "dep_gate": "D06"
+    },
+    "CA2597": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "20:10",
+      "arr_scheduled": "21:50",
+      "origin": "KWL",
+      "destination": "KMG",
+      "dep_terminal": "T3",
+      "arr_terminal": "T1",
+      "dep_gate": "A31"
+    },
+    "HO1539": {
+      "date": "2027-01-05",
+      "status": "delayed",
+      "dep_scheduled": "06:45",
+      "arr_scheduled": "07:55",
+      "origin": "KWL",
+      "destination": "SZX",
+      "dep_terminal": "T2",
+      "arr_terminal": "T2",
+      "dep_gate": "D03",
+      "delay_minutes": 79,
+      "dep_estimated": "08:04",
+      "arr_estimated": "09:14"
+    },
+    "MU5683": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "14:10",
+      "arr_scheduled": "16:00",
+      "origin": "KWL",
+      "destination": "WUH",
+      "dep_terminal": "T1",
+      "arr_terminal": "T2",
+      "dep_gate": "B28"
+    },
+    "MU5022": {
+      "date": "2027-01-05",
+      "status": "scheduled",
+      "dep_scheduled": "20:20",
+      "arr_scheduled": "22:10",
+      "origin": "KWL",
+      "destination": "WUH",
+      "dep_terminal": "T1",
+      "arr_terminal": "T1",
+      "dep_gate": "D21"
+    }
+  },
+  "itineraries": [
+    {
+      "sim_user": "load-001",
+      "flight_number": "MU5749",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 1,
+      "bag_weight_kg": 24,
+      "questions": [
+        "MU5749 这班能托运宠物吗，要什么证明",
+        "我坐 MU5749，普通会员，能进休息室吗",
+        "MU5749 今天几点起飞，有没有延误"
+      ]
+    },
+    {
+      "sim_user": "load-002",
+      "flight_number": "HO1580",
+      "cabin": "超级经济舱",
+      "membership": "金卡",
+      "bags": 2,
+      "bag_weight_kg": 52,
+      "questions": [
+        "HO1580 今天几点起飞，有没有延误",
+        "HO1580 这班能托运宠物吗，要什么证明",
+        "我坐 HO1580，超级经济舱，托运行李能带多少公斤"
+      ]
+    },
+    {
+      "sim_user": "load-003",
+      "flight_number": "MU5786",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 3,
+      "bag_weight_kg": 84,
+      "questions": [
+        "MU5786 延误了的话能赔多少",
+        "MU5786 在哪个航站楼、哪个登机口",
+        "MU5786 今天几点起飞，有没有延误"
+      ]
+    },
+    {
+      "sim_user": "load-004",
+      "flight_number": "3U8951",
+      "cabin": "商务舱",
+      "membership": "普通会员",
+      "bags": 1,
+      "bag_weight_kg": 28,
+      "questions": [
+        "我坐 3U8951，普通会员，能进休息室吗",
+        "3U8951 今天几点起飞，有没有延误",
+        "我坐 3U8951，商务舱，托运行李能带多少公斤"
+      ]
+    },
+    {
+      "sim_user": "load-005",
+      "flight_number": "HO1539",
+      "cabin": "商务舱",
+      "membership": "普通会员",
+      "bags": 1,
+      "bag_weight_kg": 22,
+      "questions": [
+        "HO1539 在哪个航站楼、哪个登机口",
+        "HO1539 今天几点起飞，有没有延误",
+        "我坐 HO1539，有 1 件行李一共 22 公斤，超重要收多少钱"
+      ]
+    },
+    {
+      "sim_user": "load-006",
+      "flight_number": "SC5033",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 1,
+      "bag_weight_kg": 19,
+      "questions": [
+        "我坐 SC5033，经济舱，托运行李能带多少公斤",
+        "我坐 SC5033，普通会员，能进休息室吗",
+        "SC5033 在哪个航站楼、哪个登机口"
+      ]
+    },
+    {
+      "sim_user": "load-007",
+      "flight_number": "MU5749",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 0,
+      "bag_weight_kg": 0,
+      "questions": [
+        "MU5749 今天几点起飞，有没有延误",
+        "MU5749 这班能托运宠物吗，要什么证明",
+        "我坐 MU5749，经济舱，托运行李能带多少公斤"
+      ]
+    },
+    {
+      "sim_user": "load-008",
+      "flight_number": "CA2597",
+      "cabin": "经济舱",
+      "membership": "银卡",
+      "bags": 3,
+      "bag_weight_kg": 57,
+      "questions": [
+        "CA2597 延误了的话能赔多少",
+        "CA2597 这班能托运宠物吗，要什么证明",
+        "CA2597 今天几点起飞，有没有延误"
+      ]
+    },
+    {
+      "sim_user": "load-009",
+      "flight_number": "MU5749",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 2,
+      "bag_weight_kg": 52,
+      "questions": [
+        "我坐 MU5749，经济舱，托运行李能带多少公斤",
+        "MU5749 今天几点起飞，有没有延误",
+        "MU5749 这班能托运宠物吗，要什么证明"
+      ]
+    },
+    {
+      "sim_user": "load-010",
+      "flight_number": "MU5022",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 0,
+      "bag_weight_kg": 0,
+      "questions": [
+        "我坐 MU5022，经济舱，托运行李能带多少公斤",
+        "MU5022 今天几点起飞，有没有延误",
+        "MU5022 在哪个航站楼、哪个登机口"
+      ]
+    },
+    {
+      "sim_user": "load-011",
+      "flight_number": "MU5786",
+      "cabin": "超级经济舱",
+      "membership": "普通会员",
+      "bags": 2,
+      "bag_weight_kg": 32,
+      "questions": [
+        "我坐 MU5786，普通会员，能进休息室吗",
+        "MU5786 在哪个航站楼、哪个登机口",
+        "MU5786 这班能托运宠物吗，要什么证明"
+      ]
+    },
+    {
+      "sim_user": "load-012",
+      "flight_number": "CA2088",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 2,
+      "bag_weight_kg": 34,
+      "questions": [
+        "CA2088 延误了的话能赔多少",
+        "CA2088 这班能托运宠物吗，要什么证明",
+        "CA2088 在哪个航站楼、哪个登机口"
+      ]
+    },
+    {
+      "sim_user": "load-013",
+      "flight_number": "SC5033",
+      "cabin": "经济舱",
+      "membership": "金卡",
+      "bags": 2,
+      "bag_weight_kg": 50,
+      "questions": [
+        "SC5033 延误了的话能赔多少",
+        "我坐 SC5033，经济舱，托运行李能带多少公斤",
+        "SC5033 这班能托运宠物吗，要什么证明"
+      ]
+    },
+    {
+      "sim_user": "load-014",
+      "flight_number": "GS8288",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 2,
+      "bag_weight_kg": 42,
+      "questions": [
+        "GS8288 延误了的话能赔多少",
+        "我坐 GS8288，普通会员，能进休息室吗",
+        "我坐 GS8288，有 2 件行李一共 42 公斤，超重要收多少钱"
+      ]
+    },
+    {
+      "sim_user": "load-015",
+      "flight_number": "SC5033",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 2,
+      "bag_weight_kg": 36,
+      "questions": [
+        "SC5033 延误了的话能赔多少",
+        "我坐 SC5033，经济舱，托运行李能带多少公斤",
+        "SC5033 今天几点起飞，有没有延误"
+      ]
+    },
+    {
+      "sim_user": "load-016",
+      "flight_number": "CZ3009",
+      "cabin": "经济舱",
+      "membership": "金卡",
+      "bags": 2,
+      "bag_weight_kg": 50,
+      "questions": [
+        "CZ3009 延误了的话能赔多少",
+        "我坐 CZ3009，经济舱，托运行李能带多少公斤",
+        "CZ3009 今天几点起飞，有没有延误"
+      ]
+    },
+    {
+      "sim_user": "load-017",
+      "flight_number": "MU5683",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 2,
+      "bag_weight_kg": 30,
+      "questions": [
+        "MU5683 今天几点起飞，有没有延误",
+        "MU5683 这班能托运宠物吗，要什么证明",
+        "我坐 MU5683，有 2 件行李一共 30 公斤，超重要收多少钱"
+      ]
+    },
+    {
+      "sim_user": "load-018",
+      "flight_number": "3U8951",
+      "cabin": "经济舱",
+      "membership": "普通会员",
+      "bags": 1,
+      "bag_weight_kg": 18,
+      "questions": [
+        "我坐 3U8951，普通会员，能进休息室吗",
+        "3U8951 在哪个航站楼、哪个登机口",
+        "3U8951 今天几点起飞，有没有延误"
+      ]
+    },
+    {
+      "sim_user": "load-019",
+      "flight_number": "GS7942",
+      "cabin": "商务舱",
+      "membership": "普通会员",
+      "bags": 2,
+      "bag_weight_kg": 30,
+      "questions": [
+        "GS7942 今天几点起飞，有没有延误",
+        "我坐 GS7942，普通会员，能进休息室吗",
+        "GS7942 这班能托运宠物吗，要什么证明"
+      ]
+    },
+    {
+      "sim_user": "load-020",
+      "flight_number": "MU5576",
+      "cabin": "经济舱",
+      "membership": "银卡",
+      "bags": 1,
+      "bag_weight_kg": 26,
+      "questions": [
+        "我坐 MU5576，经济舱，托运行李能带多少公斤",
+        "我坐 MU5576，有 1 件行李一共 26 公斤，超重要收多少钱",
+        "MU5576 在哪个航站楼、哪个登机口"
+      ]
+    }
+  ]
+}

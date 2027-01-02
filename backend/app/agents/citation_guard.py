@@ -81,6 +81,11 @@ def has_citation_markers(text: str) -> bool:
 _CONCRETE_FACT_RE = re.compile(r"\d{3,}|(?<![A-Za-z0-9])[A-Z]{2}(?![A-Za-z0-9])")
 
 
+def grounded_by_tool_only(meta: dict[str, Any]) -> bool:
+    """这一轮只有工具证据：答案里的数字是工具返回的，不是凭空报的。"""
+    return bool(meta.get("tool_only_evidence"))
+
+
 def has_uncited_concrete_facts(text: str) -> bool:
     """答案里有没有具体数字/编号，却一条引用编号都没有。"""
     text = text or ""
@@ -194,6 +199,63 @@ def parse_tool_payload(content: Any) -> dict[str, Any] | None:
     return None
 
 
+FLIGHT_CHUNK_PREFIX = "航班动态"
+
+#: 航班工具返回值里要写进片段的字段与中文标签。标签是给模型看的措辞：
+#: 答案里说「计划起飞 09:30」时，与片段文本的逐字重合足够高，句级审核才留得住。
+_FLIGHT_FACT_LABELS: tuple[tuple[str, str], ...] = (
+    ("status", "状态"),
+    ("dep_scheduled", "计划起飞"),
+    ("dep_estimated", "预计起飞"),
+    ("dep_actual", "实际起飞"),
+    ("dep_terminal", "航站楼"),
+    ("dep_gate", "登机口"),
+    ("arr_scheduled", "计划到达"),
+    ("arr_estimated", "预计到达"),
+    ("arr_terminal", "到达航站楼"),
+    ("delay_minutes", "延误分钟"),
+)
+
+#: 答案里已经认过这件事就不再补，避免"模拟数据"说两遍。
+_DISCLOSURE_RE = re.compile(r"模拟|演示|simulat", re.IGNORECASE)
+
+SIMULATED_DISCLOSURE = "（以下为模拟演示数据，不是真实航班状态。）"
+
+
+def flight_chunk_from_payload(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Turn a flight-status tool result into a chunk the guard can actually see.
+
+    Why a chunk rather than a special case: the export guard answers "was this
+    grounded" by looking at retrieved chunks. A live tool result is not a
+    document, so without this the turn looks ungrounded and 代检索重答 rebuilds
+    the answer from documents — silently throwing the live values away.
+
+    ``distance`` is 0.0 on purpose: the tool is the authoritative source for the
+    fields it returns, so it must always count as relevant evidence.
+    """
+    if not payload.get("found"):
+        return None
+    number = str(payload.get("flight_number") or "").strip()
+    if not number:
+        return None
+    facts = [number]
+    for key, label in _FLIGHT_FACT_LABELS:
+        value = payload.get(key)
+        if value is None or value == "":
+            continue
+        facts.append(f"{label} {value}")
+    simulated = bool(payload.get("simulated"))
+    filename = f"{FLIGHT_CHUNK_PREFIX}（模拟数据）" if simulated else FLIGHT_CHUNK_PREFIX
+    return {
+        "filename": filename,
+        "content": "，".join(facts) + "。",
+        "distance": 0.0,
+        "simulated": simulated,
+        # 不是文档：补标、导出引用列表时都要跳过它。
+        "synthetic": True,
+    }
+
+
 def extract_chunks(messages: Iterable[Any]) -> list[dict[str, Any]]:
     """Collect retrieved chunks from every tool message, in retrieval order.
 
@@ -202,6 +264,7 @@ def extract_chunks(messages: Iterable[Any]) -> list[dict[str, Any]]:
     """
     chunks: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
+    flights: list[dict[str, Any]] = []
 
     for message in messages:
         if getattr(message, "type", None) != "tool":
@@ -209,6 +272,17 @@ def extract_chunks(messages: Iterable[Any]) -> list[dict[str, Any]]:
         payload = parse_tool_payload(getattr(message, "content", None))
         if not payload:
             continue
+
+        # 航班工具没有 results 键：它返回的是 found / dep_gate / delay_minutes 这类
+        # 平铺字段。不在这里合成一个片段，这一轮对守卫就等于"什么都没检索到"。
+        flight_chunk = flight_chunk_from_payload(payload)
+        if flight_chunk is not None:
+            key = (flight_chunk["filename"], flight_chunk["content"])
+            if key not in seen:
+                seen.add(key)
+                flights.append(flight_chunk)
+            continue
+
         results = payload.get("results")
         if not isinstance(results, list):
             continue
@@ -234,6 +308,10 @@ def extract_chunks(messages: Iterable[Any]) -> list[dict[str, Any]]:
                     "distance": float(distance) if isinstance(distance, (int, float)) else None,
                 }
             )
+    # 航班片段排在文档之后：文档编号必须保持模型在正文里看到的 1..N，
+    # 插在前面会把所有文档编号顶掉一位，'有编号但引错片段'就是这么来的。
+    for item in flights:
+        chunks.append({"index": len(chunks) + 1, **item})
     return chunks
 
 
@@ -353,6 +431,10 @@ def enforce_citations(
 ) -> tuple[str, dict[str, Any]]:
     """Attach markers to factual sentences that came back bare."""
     meta: dict[str, Any] = {"injected": 0, "unsupported": [], "kept": 0, "quoted": 0}
+    # 工具返回的值不是文档。给它补 [n] 会让前端把'代码自己拼出来的那句话'
+    # 当引用原文显示在答案下面（17:23 那一屏就是这样：答案和引文逐字相同）。
+    # 补标只认文档片段；只剩工具片段时，答案保持无编号。
+    chunks = [c for c in chunks if not c.get("synthetic")]
     if not output or not chunks:
         return output, meta
 
@@ -726,6 +808,91 @@ def _names_document(text: str, chunks: list[dict[str, Any]]) -> bool:
     return any((c.get("filename") or "") and (c.get("filename") or "") in text for c in chunks)
 
 
+# --- 出口清洗：模型把工具调用当正文吐出来 -------------------------------------
+# 有些模型/网关不把函数调用放进 tool_calls，而是把 <tool_call>{"name": ...}</tool_call>
+# 直接写进正文。这段文本对读者没有意义，而且会顶掉紧随其后的真实答案：
+# 它内部没有句号，split_sentences 会在逗号或大括号处切开，前半截"没编号也没出处"
+# 被当作离题句删掉，后半截（"}" / "）" / "</tool_call>"）就悬在答案开头。
+# 所以要在入口先清掉，而不是指望下游的切句器认识 JSON。
+_TOOL_BLOCK_RE = re.compile(r"<tool_call>.*?</tool_call>", re.IGNORECASE | re.DOTALL)
+_TOOL_OPEN_TO_END_RE = re.compile(r"<tool_call>.*\Z", re.IGNORECASE | re.DOTALL)
+_TOOL_TAG_RE = re.compile(
+    r"</?tool_call>|<\|tool_call\|>|</?function_call>|<\|function_call\|>",
+    re.IGNORECASE,
+)
+_JSON_LINE_RE = re.compile(
+    r'^\s*[\{\[]\s*"(?:name|arguments|parameters|tool_call_id)"\s*:',
+    re.MULTILINE,
+)
+# 删完东西以后，开头残留的收尾符号（"}" "）" 之类）要一起收掉。
+_DANGLING_PREFIX = "）)]}】》>,，、；;：:"
+
+
+def _drop_json_blobs(text: str) -> tuple[str, int]:
+    """删掉正文里成段出现的 JSON 对象（只认带 arguments/parameters 这种工具键的）。"""
+    out: list[str] = []
+    removed = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "{":
+            depth = 0
+            j = i
+            while j < n:
+                if text[j] == "{":
+                    depth += 1
+                elif text[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if j < n:
+                blob = text[i : j + 1]
+                if (
+                    '"arguments"' in blob
+                    or '"parameters"' in blob
+                    or '"tool_call_id"' in blob
+                ):
+                    removed += 1
+                    i = j + 1
+                    continue
+        out.append(text[i])
+        i += 1
+    return "".join(out), removed
+
+
+def _strip_dangling_prefix(output: str) -> str:
+    """删句/删块之后，开头孤立的收尾符号要一起收掉。"""
+    text = output.lstrip()
+    while text and text[0] in _DANGLING_PREFIX:
+        text = text[1:].lstrip()
+    return text
+
+
+def strip_tool_markup(output: str) -> tuple[str, int]:
+    """清掉正文里的工具调用残留。返回 (清洗后文本, 删掉的块数)。"""
+    if not output:
+        return output, 0
+    removed = 0
+    text, n = _TOOL_BLOCK_RE.subn("", output)
+    removed += n
+    text, n = _TOOL_OPEN_TO_END_RE.subn("", text)
+    removed += n
+    text, n = _TOOL_TAG_RE.subn("", text)
+    removed += n
+    text, n = _drop_json_blobs(text)
+    removed += n
+    kept_lines = [
+        line for line in text.splitlines() if not _JSON_LINE_RE.match(line)
+    ]
+    if len(kept_lines) != len(text.splitlines()):
+        removed += len(text.splitlines()) - len(kept_lines)
+    text = "\n".join(kept_lines)
+    text = _strip_dangling_prefix(text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip(), removed
+
+
 def strip_offdoc_sentences(
     output: str,
     chunks: list[dict[str, Any]],
@@ -788,8 +955,8 @@ def strip_offdoc_sentences(
     # 一句都没删也要走排版收尾：T6 实测「…需办理：」本身没被任何判据删掉，
     # dropped 为空就直接 return，悬空冒号原样留在答案里。
     if not dropped:
-        return _tidy_after_drop(output).strip(), []
-    rebuilt = _tidy_after_drop("".join(kept).strip())
+        return _strip_dangling_prefix(_tidy_after_drop(output)).strip(), []
+    rebuilt = _strip_dangling_prefix(_tidy_after_drop("".join(kept).strip()))
     return (rebuilt or output), dropped
 
 
@@ -956,6 +1123,8 @@ def guard_answer(
     documents do cover, whenever the model chose not to search.
     """
     messages = list(messages)
+    # 先把正文里的工具调用残留清掉：它没有句号，后面的切句器处理不了。
+    output, _markup_removed = strip_tool_markup(output)
     chunks = extract_chunks(messages)
     meta: dict[str, Any] = {
         "chunks": len(chunks),
@@ -965,6 +1134,12 @@ def guard_answer(
         "injected": 0,
         "unsupported": [],
         "kept": 0,
+        "simulated_flight": any(bool(c.get("simulated")) for c in chunks),
+        "stripped_tool_markup": _markup_removed,
+        # 只有工具片段、没有文档片段：这一轮的数字来自工具，不是编造。
+        # 编号按设计永远不出现（16.28），所以不能按"无引用事实"拒答。
+        "tool_only_evidence": bool(chunks)
+        and not any(not c.get("synthetic") for c in chunks),
         # 编号 -> 文件名 + 片段正文：前端据此把 [n] 渲染成可点，
         # 查不到映射就保持纯文本，不允许前端自己推算编号对应的文档。
         "citations": [
@@ -974,6 +1149,7 @@ def guard_answer(
                 "content": (c["content"] or "")[:300],
             }
             for c in chunks
+            if not c.get("synthetic")
         ],
     }
 
@@ -1063,6 +1239,23 @@ def guard_answer(
             meta["dimension_gap"] = gap_label
             logger.warning("citation_guard: dimension gap caveat appended (%s)", gap_label)
 
+    # 模拟数据必须被说出来，而且不能靠提示词：这一轮已经是"提示词要求了、模型没照做"
+    # 的第二个样例。声明放在最前面——用户读到的第一句就该知道这班不是真的。
+    if meta.get("simulated_flight") and not looks_like_refusal(corrected):
+        if not _DISCLOSURE_RE.search(corrected):
+            corrected = SIMULATED_DISCLOSURE + "\n\n" + corrected
+            meta["disclosure_added"] = True
+            logger.warning("citation_guard: simulated flight data, disclosure prepended")
+
+    # 一条可指的来源都没有时，正文里的 [n] 和 "[n] ..." 脚注行都指不到东西：
+    # 前端渲染不出引文，读者看到的就是一个悬空编号挂一行抄来的英文。
+    if not meta["citations"]:
+        cleaned = drop_orphan_citations(corrected)
+        if cleaned != corrected:
+            meta["dropped_orphan_citations"] = True
+            logger.warning("citation_guard: dropped orphan citation markers")
+            corrected = cleaned
+
     return corrected, meta
 
 
@@ -1078,6 +1271,21 @@ def looks_like_refusal(text: str) -> bool:
         return False
     head = re.split(r"[。！？\n]", text.strip(), maxsplit=1)[0]
     return bool(_REFUSAL_HEAD.search(head))
+
+
+_FOOTNOTE_LINE_RE = re.compile(r"^\s*\[\d+\]\s*\S")
+
+
+def drop_orphan_citations(text: str) -> str:
+    """删掉指向不存在编号的东西：整行脚注（"[1] xxx"）+ 正文里的 [n]。
+
+    只在 `citations` 为空时调用。有来源的答案不能走这条路——那里的编号能对上文档。
+    """
+    if not text:
+        return text
+    kept = [line for line in text.splitlines() if not _FOOTNOTE_LINE_RE.match(line)]
+    cleaned = "\n".join(kept)
+    return strip_citations(cleaned)
 
 
 def strip_citations(text: str) -> str:

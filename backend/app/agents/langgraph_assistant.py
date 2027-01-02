@@ -23,6 +23,7 @@ from app.agents.context import (
     set_current_user_id,
 )
 from app.agents.prompts import get_system_prompt_with_rag
+from app.agents.tools.flight_status import register_flight_status_tools
 from app.agents.tools.search_documents import search_documents
 from app.agents.utils import get_current_datetime
 from app.core.config import settings
@@ -83,7 +84,13 @@ def current_datetime() -> dict[str, str]:
     return get_current_datetime()
 
 
-ALL_TOOLS = [current_datetime, search_documents]
+ALL_TOOLS: list[object] = [
+    current_datetime,
+    search_documents,
+    # 航班动态工具默认不注册（FLIGHT_DATA_PROVIDER=off）；启用时才多这一个，
+    # 因此既有评测看到的工具列表一格不动。
+    *register_flight_status_tools(),
+]
 
 
 class LangGraphAssistant:
@@ -369,7 +376,12 @@ class LangGraphAssistant:
         # 第二道出口检查：答案里报了具体数字/编号，却一条引用都没有。
         # 整篇无锚定的闸门靠 looks_factual 认句子，认不出「股票代码是 MU，600115」
         # 这种没有单位的裸编号；这里用形态判断补上，宁可拒答也不放编造事实出去。
-        if has_uncited_concrete_facts(output) and not looks_like_refusal(output):
+        # 只有工具证据时，答案里的数字来自工具，不挂编号是设计，不是编造。
+        if (
+            has_uncited_concrete_facts(output)
+            and not looks_like_refusal(output)
+            and not guard_meta.get("tool_only_evidence")
+        ):
             logger.warning("guard: answer states concrete facts without any citation, refusing")
             guard_meta["refused"] = True
             guard_meta["reason"] = "uncited_concrete_facts"

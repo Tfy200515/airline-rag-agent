@@ -1,0 +1,36 @@
+{
+  "_note": "模拟航班数据，仅用于打通链路与本地演示。不是真实时刻，禁止对外宣称真实动态。所有结果都会带上 source=simulated，提示词要求答案首句声明这是演示数据。",
+  "_scenarios": "MU5121 正常 / CA1831 延误 55 分钟 / CZ3101 取消 / 3U8881 已起飞；库里没有的航班号必须返回 not found（负样本）",
+  "flights": {
+    "MU5121": {
+      "status": "scheduled",
+      "dep_scheduled": "09:30",
+      "dep_terminal": "T2",
+      "dep_gate": "C12",
+      "arr_scheduled": "11:55",
+      "arr_terminal": "T1"
+    },
+    "CA1831": {
+      "status": "delayed",
+      "dep_scheduled": "14:10",
+      "dep_estimated": "15:05",
+      "dep_terminal": "T3",
+      "dep_gate": "B06",
+      "arr_scheduled": "16:40",
+      "delay_minutes": 55
+    },
+    "CZ3101": {
+      "status": "cancelled",
+      "dep_scheduled": "18:40",
+      "dep_terminal": "T2"
+    },
+    "3U8881": {
+      "status": "departed",
+      "dep_scheduled": "07:05",
+      "dep_actual": "07:12",
+      "dep_terminal": "T1",
+      "dep_gate": "D11",
+      "arr_scheduled": "09:20"
+    }
+  }
+}

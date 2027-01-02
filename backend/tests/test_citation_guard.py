@@ -794,3 +794,196 @@ def test_colon_heading_with_items_kept():
         "- 充电宝必须随身携带，且标识清晰[1]"
     )
     assert _tidy_after_drop(text) == text
+
+
+# --- 航班工具：工具事实必须能进引用链 -------------------------------------
+
+FLIGHT_PAYLOAD = {
+    "found": True,
+    "flight_number": "MU5121",
+    "status": "scheduled",
+    "dep_scheduled": "09:30",
+    "dep_gate": "C12",
+    "dep_terminal": "T2",
+    "arr_scheduled": "11:55",
+    "simulated": True,
+    "disclosure": "Simulated demo data, not a real flight status.",
+}
+
+
+def flight_msg(**overrides):
+    payload = dict(FLIGHT_PAYLOAD)
+    payload.update(overrides)
+    return FakeToolMessage(json.dumps(payload, ensure_ascii=False))
+
+
+def test_flight_tool_result_becomes_a_chunk():
+    """工具返回必须变成片段，否则这一轮对守卫等于「没检索到」-> 代检索重答。"""
+    chunks = extract_chunks([flight_msg()])
+    assert len(chunks) == 1
+    assert chunks[0]["filename"].startswith("航班动态")
+    assert chunks[0]["simulated"] is True
+    # 时间与登机口要逐字在片段里，句级审核才认得出答案里的那句不是离题句。
+    assert "09:30" in chunks[0]["content"] and "C12" in chunks[0]["content"]
+
+
+def test_not_found_payload_adds_no_chunk():
+    """查不到不等于有片段：不能凭空造一条证据出来。"""
+    assert extract_chunks([flight_msg(found=False)]) == []
+
+
+def test_flight_values_survive_the_guard():
+    """答案里的 09:30 / C12 不能被删，也不能被整篇换成拒答。"""
+    answer = "MU5121 计划起飞 09:30，登机口 C12，航站楼 T2。"
+    text, meta = guard_answer(answer, [flight_msg()])
+    assert text != REFUSAL_TEXT
+    assert "09:30" in text and "C12" in text
+    assert meta["simulated_flight"] is True
+
+
+def test_simulated_disclosure_is_prepended_once():
+    """没声明的补一句，已经说过的不能补第二遍。"""
+    silent = "MU5121 计划起飞 09:30，登机口 C12。"
+    text, _ = guard_answer(silent, [flight_msg()])
+    assert "模拟" in text
+    assert text.count("模拟") == 1
+
+    said = "这是模拟演示数据。MU5121 计划起飞 09:30，登机口 C12。"
+    text2, _ = guard_answer(said, [flight_msg()])
+    assert text2.count("模拟") == 1
+
+
+# --- 16.27 工具调用残留 -------------------------------------------------------
+
+TOOL_MARKUP = '<tool_call>{"name": "get_flight_status", "arguments": {"flight_number": "MU5121"}}</tool_call>'
+
+
+def test_tool_call_markup_is_removed():
+    """整块的 <tool_call> 进正文要清掉，紧跟在后面的答案要留下。"""
+    answer = TOOL_MARKUP + "MU5121 计划起飞 09:30，登机口 C12。"
+    text, meta = guard_answer(answer, [flight_msg()])
+    assert "tool_call" not in text
+    assert "arguments" not in text
+    assert "09:30" in text and "C12" in text
+    assert meta["stripped_tool_markup"] >= 1
+
+
+def test_unclosed_tool_call_payload_is_removed():
+    """没写闭合标签的半截 JSON 也不能留在答案里。"""
+    answer = 'MU5121 计划起飞 09:30。{"name": "get_flight_status", "arguments": {"flight_number": "MU5121"}}'
+    text, _ = guard_answer(answer, [flight_msg()])
+    assert '"arguments"' not in text
+    assert "09:30" in text
+
+
+def test_dangling_tag_and_bracket_are_gone():
+    """真实那一句的形状：删句只删了半截，剩 "</tool_call>" 和 "}" 挂在答案里。"""
+    answer = (
+        "}</tool_call>模拟演示数据，不是真实航班状态。"
+        "MU5121 计划今天 09:30 从 T2 机场的 C12 号登机口起飞。"
+    )
+    text, _ = guard_answer(answer, [flight_msg()])
+    assert "tool_call" not in text
+    assert not text.lstrip().startswith(("}", "）", ")", "]", ">", "，"))
+    assert "09:30" in text and "C12" in text
+
+
+def test_plain_answer_is_untouched():
+    """没有工具残留的答案要逐字不变，清洗器不能顺手改标点。"""
+    from app.agents.citation_guard import strip_tool_markup
+
+    answer = "MU5121 计划起飞 09:30，登机口 C12。"
+    cleaned, removed = strip_tool_markup(answer)
+    assert cleaned == answer
+    assert removed == 0
+
+
+# --- 16.28 工具值不进出口引用列表 ---------------------------------------------
+
+def test_flight_value_gets_no_marker():
+    """工具值不是文档：答案里不该挂 [1]。"""
+    text, meta = guard_answer("MU5121 计划起飞 09:30，登机口 C12。", [flight_msg()])
+    assert "[1]" not in text
+    assert meta["injected"] == 0
+    assert "09:30" in text and "C12" in text
+
+
+def test_synthetic_chunk_stays_out_of_citations():
+    """前端引用列表里不能出现「航班动态（模拟数据）」拼出来的那句话。"""
+    _, meta = guard_answer("MU5121 计划起飞 09:30，登机口 C12。", [flight_msg()])
+    assert meta["citations"] == []
+    assert meta["chunks"] == 1
+
+
+def test_document_chunk_still_gets_marker():
+    """文档该补标照样补，别为了工具值把整条补标关掉。"""
+    text, meta = guard_answer("改签收取票面价 10% 的手续费。", [json_msg()])
+    assert "[1]" in text
+    assert meta["injected"] >= 1
+
+
+def test_document_index_starts_at_one_when_flight_comes_first():
+    """工具先调、文档后到，文档编号仍从 1 开始——编号错位就是引错片段。"""
+    _, meta = guard_answer("改签收取票面价 10% 的手续费。", [flight_msg(), json_msg()])
+    assert meta["citations"][0]["filename"] == "change_refund.txt"
+
+
+# --- 16.29 悬空编号 -----------------------------------------------------------
+
+def test_orphan_marker_is_dropped():
+    """只有工具片段时，模型自己写的 [1] 指不到任何来源，要删掉。"""
+    answer = "模拟演示数据，不是真实航班状态。MU5121 计划今天 09:30 从 T2 机场的 C12 号登机口起飞。[1]"
+    text, meta = guard_answer(answer, [flight_msg()])
+    assert "[1]" not in text
+    assert meta["dropped_orphan_citations"] is True
+    assert "09:30" in text and "C12" in text
+
+
+def test_footnote_line_is_dropped_with_the_marker():
+    """脚注行 "[1] Simulated demo data..." 整行删掉，正文保留。"""
+    answer = (
+        "MU5121 计划今天 09:30 从 T2 机场的 C12 号登机口起飞。[1]\n"
+        "[1] Simulated demo data, not a real flight status."
+    )
+    text, _ = guard_answer(answer, [flight_msg()])
+    assert "Simulated demo data" not in text
+    assert "09:30" in text and "C12" in text
+
+
+def test_document_marker_survives():
+    """有文档来源时编号能对上，不能跟着一起删。"""
+    text, meta = guard_answer("改签收取票面价 10% 的手续费。", [json_msg()])
+    assert "[1]" in text
+    assert meta["citations"] and "dropped_orphan_citations" not in meta
+
+
+def test_plain_text_without_any_marker_is_untouched():
+    """本来就没有编号的答案，不能被收尾逻辑改标点。"""
+    answer = "MU5121 计划起飞 09:30，登机口 C12。"
+    text, meta = guard_answer(answer, [flight_msg()])
+    assert "09:30" in text and "C12" in text
+    assert "[1]" not in text
+    # 本来就没编号可删，所以不该打「删过」的标记
+    assert "dropped_orphan_citations" not in meta
+    assert text.endswith("登机口 C12。")
+
+
+# --- 16.31 只有工具证据时的出口检查 ------------------------------------------
+
+def test_tool_only_evidence_flag():
+    """只有航班片段：标记为 True，出口的"无引用事实"检查应跳过。"""
+    _, meta = guard_answer("MU5121 计划今天 09:30 从 T2 机场的 C12 号登机口起飞。", [flight_msg()])
+    assert meta["tool_only_evidence"] is True
+    assert meta["refused"] is False
+
+
+def test_document_evidence_flag_is_false():
+    """只有文档片段：标记为 False，编造照样拦。"""
+    _, meta = guard_answer("改签收取票面价 10% 的手续费。", [json_msg()])
+    assert meta["tool_only_evidence"] is False
+
+
+def test_mixed_evidence_flag_is_false():
+    """同轮既有文档又有工具：不能因为工具在场就放过编造。"""
+    _, meta = guard_answer("改签收取票面价 10% 的手续费。", [flight_msg(), json_msg()])
+    assert meta["tool_only_evidence"] is False

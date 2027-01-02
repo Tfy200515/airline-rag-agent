@@ -24,6 +24,13 @@ token 走子协议 ``["access_token.<jwt>", "chat"]``，不进 URL。
 
 注意：后端一个连接同时只跑一轮，所以同一用户的问题必须串行发；并发靠
 "多个用户各占一个连接"，这也是真实浏览器的行为。
+
+退出码（给 CI / 脚本判活用）：
+
+    0  全部轮次出字且零异常（或异常数在 --allow-errors 内）
+    1  失败：一轮都没出字，或一条轮次都没跑起来
+    2  参数/账号/行程文件的问题
+    4  部分失败：有轮次异常（错误帧 / 登录失败 / 清理失败）且超过 --allow-errors
 """
 
 from __future__ import annotations
@@ -182,7 +189,7 @@ async def run_user(
                     results.append({"user": index, "kind": "cleanup_failed", "error": str(e)})
 
 
-def report(results: list[dict], users: int, rounds: int) -> int:
+def report(results: list[dict], users: int, rounds: int, allow_errors: int = 0) -> int:
     turns = [r for r in results if r["kind"] == "turn"]
     failed = [r for r in results if r["kind"] != "turn"]
 
@@ -215,7 +222,27 @@ def report(results: list[dict], users: int, rounds: int) -> int:
         print("")
         print("  提示：一轮都没出字，先跑 --dry-run 看帧。常见原因是 WS 地址不对")
         print("       （前端 3000 端口不代理 WS，必须直连后端 8000）。")
-    return 0 if ttfts else 1
+    # 判绿不能只看"有没有一轮出字"：10 并发里丢 1 轮同样是出字，
+    # 只看 ttfts 会把"部分失败"报成通过，而这正是压测最该看见的信号。
+    bad = len(failed) + len(errors)
+    print("")
+    if not turns:
+        print("  判定: 失败（一条轮次都没跑起来）")
+        return 1
+    if not ttfts:
+        print("  判定: 失败（一轮都没出字）")
+        return 1
+    if bad == 0:
+        print(f"  判定: 通过（{len(ttfts)}/{len(turns)} 轮出字，0 异常）")
+        return 0
+    if bad <= allow_errors:
+        print(
+            f"  判定: 通过（{len(ttfts)}/{len(turns)} 轮出字，"
+            f"{bad} 异常在允许范围内 ≤{allow_errors}）"
+        )
+        return 0
+    print(f"  判定: 部分失败（{bad} 异常 > 允许 {allow_errors}）")
+    return 4
 
 
 async def main() -> int:
@@ -229,6 +256,12 @@ async def main() -> int:
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--timeout", type=float, default=180.0, help="单轮超时秒数")
     parser.add_argument("--cleanup", action="store_true", help="跑完删除本轮创建的会话")
+    parser.add_argument(
+        "--allow-errors",
+        type=int,
+        default=0,
+        help="允许的异常条数（错误帧/登录失败/清理失败），超过则退出码 4",
+    )
     parser.add_argument("--dry-run", action="store_true", help="单用户单轮，打印收到的帧")
     args = parser.parse_args()
 
@@ -264,7 +297,7 @@ async def main() -> int:
         ]
     )
 
-    code = report(results, args.users, args.rounds)
+    code = report(results, args.users, args.rounds, args.allow_errors)
     if args.dry_run:
         captured = [
             r.get("conversation_id")

@@ -1,6 +1,8 @@
 
 import { test, expect, type Page } from "@playwright/test";
 
+import { waitForHydration } from "./helpers";
+
 /**
  * 断言全部对齐应用里真实存在的可访问名：
  * - 发送按钮 = sr-only 的 "Send message"（chat-input.tsx 末尾）
@@ -148,5 +150,40 @@ test.describe("Conversation Persistence", () => {
       await newChatButton.click();
     }
     await expect(page.getByRole("main")).toBeVisible();
+  });
+});
+
+test.describe("File upload", () => {
+  test.use({
+    storageState: ".playwright/.auth/user.json",
+  });
+
+  /**
+   * 这条用例专门盯住一个单测抓不到的缺陷（README 16.20 / rag-v25.10）：
+   * chat-input 的 handleFileSelect 曾经「先 e.target.value = "" 再 Array.from(files)」，
+   * 而 e.target.files 是活的 FileList —— 清空 input 会把它一起清掉，于是拿到空数组，
+   * uploadFiles 里的 length === 0 直接 return，界面全程没有任何报错。
+   * jsdom 里 value = "" 不会清空 files，所以只有真浏览器能复现；把修复回退成
+   * 「先清空后快照」，这条应当变红（断言的是响应码 201，不是「点了没崩」）。
+   */
+  test("should upload a file picked from the dialog @needs-backend", async ({ page }) => {
+    await page.goto("/chat");
+    await waitForHydration(page);
+
+    const fileInput = page.locator('input[type="file"]');
+    await expect(fileInput).toHaveCount(1);
+
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().includes("/api/files/upload") && r.request().method() === "POST",
+      ),
+      fileInput.setInputFiles({
+        name: "e2e-picker-probe.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("picker upload probe\n"),
+      }),
+    ]);
+
+    expect(response.status()).toBe(201);
   });
 });

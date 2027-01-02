@@ -1,89 +1,139 @@
 # 评测套件使用说明
 
+<!-- 2027-01-02 校正：容器内路径改为 -m app.eval_kit.*，题数 35→58，期望 files=12 而非 13 -->
+
 这一套东西用来回答一个问题：**这个 RAG 的检索准不准？**
 
 ## 目录
 
 ```
-eval_kit/
-├── corpus/                 12 篇航空客服知识文档（待上传）
-├── questions.json          35 条评测题（32 条正样本 + 3 条负样本）
+backend/app/eval_kit/
+├── corpus/                 12 篇航空客服知识文档（待上传，每篇切 1 块）
+├── questions.json          58 条评测题（38 单文档 + 14 多跳 + 6 负样本）
 ├── upload_corpus.py        批量上传语料到知识库
-├── evaluate_retrieval.py   计算 recall@1/3/5、MRR
+├── evaluate_retrieval.py   检索层：recall@1/3/5、MRR、多跳全中率、负样本通过率
+├── evaluate_answers.py     答案层：关键事实命中、引用覆盖率、拒答（要真模型，不进 CI）
+├── probe_guard.py          守卫探针
 └── README_eval.md          本文件
 ```
 
-## 前置
+## 位置与运行方式
 
-放在 `backend/eval_kit/`（backend 目录挂载进容器，容器内路径是 `/app/eval_kit/`）。
+代码在仓库的 `backend/app/eval_kit/`。`docker-compose.dev.yml` 把 `./backend/app` **只读**挂到容器内 `/app/app`，所以：
 
-```
-cd ~/ai_agent_app
-curl -L -o eval_kit.zip "<下载链接>"
-unzip -o eval_kit.zip -d backend/
-ls backend/eval_kit/
-```
+- 容器内的真实路径是 `/app/app/eval_kit/`，**不是** `/app/eval_kit/`（少一层 `app`）
+- 运行一律用模块方式 `python -m app.eval_kit.<脚本>`，不用文件路径
+- 挂载是只读的，脚本的所有输出都写 `/tmp`，不会回写仓库
 
 ## 第一步：上传语料
 
 ```
-cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec app \
-  python /app/eval_kit/upload_corpus.py
+cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec -T \
+  -e EVAL_USER_EMAIL='你的邮箱' -e EVAL_USER_PASSWORD='你的密码' \
+  app python -m app.eval_kit.upload_corpus
 ```
 
-脚本会登录、逐篇上传、打印每个文件的结果。期望 12 个 `[ OK ]`。
+脚本会登录、逐篇上传、打印每个文件的结果，期望 12 个 `[ OK ]`。
 
-上传完成后核对：
+上传完必须核对（指标的可信度全押在这一步）：
 
 ```
 docker exec -it ai_agent_app_db psql -U postgres -d ai_agent_app -P pager=off \
-  -c "SELECT count(*) AS files, sum(chunks) AS chunks FROM (SELECT cf.id, count(dc.id) AS chunks FROM chat_files cf LEFT JOIN document_chunks dc ON dc.file_id=cf.id GROUP BY cf.id) t;"
+  -c "select (select count(*) from chat_files) as files, (select count(*) from document_chunks) as chunks;"
 ```
 
-期望 `files = 13`（12 篇新语料 + 原有的 airline.txt）、`chunks = 13`。
+**干净基线是 `files = 12`、`chunks = 12`。**
 
-如果某个文件 `chunks = 0`，说明解析失败，检查文件编码是否为 UTF-8。
+语料都是短条款，一篇正好切一块。所以 `chunks > files` 就意味着库里有大文档或重复文件混进来了——这时跑出来的指标不代表检索质量（实测过一次：一篇 196 分块的论文 PDF 让整个 recall 失准）。
+
+某个文件 `chunks = 0` 说明解析失败，先查文件编码是不是 UTF-8。
 
 ## 第二步：跑评测
 
 ```
-cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec app \
-  python /app/eval_kit/evaluate_retrieval.py
+cd ~/ai_agent_app && docker compose -f docker-compose.dev.yml exec -T \
+  -e EVAL_USER_EMAIL='你的邮箱' -e EVAL_USER_PASSWORD='你的密码' \
+  app python -m app.eval_kit.evaluate_retrieval
 ```
 
-输出包含三段明细（检索失败、非 top1 命中、负样本）和一段汇总：
+输出分三段明细（单文档失败项、非 top-1 命中、多跳逐题与负样本）和一段汇总：
 
 ```
-           recall@1: 0.x
-           recall@3: 0.x
-           recall@5: 0.x
-                mrr: 0.x
-negative_pass_rate: 0.x
+              chunks: 12
+        single_count: 38
+     multi_hop_count: 14
+      negative_count: 6
+            recall@1: 0.9474
+            recall@3: 1.0
+            recall@5: 1.0
+                 mrr: 0.9693
+   multi_hop_all_hit: 1.0
+  negative_pass_rate: 0.5
 ```
 
-明细同时写入 `backend/eval_kit/eval_results.json`。
+明细同时写进容器内 `/tmp/eval_results.json`（可用 `EVAL_RESULT_PATH` 改路径）。取出来看：
+
+```
+docker compose -f docker-compose.dev.yml cp app:/tmp/eval_results.json ./eval_results.json
+```
+
+## 干净库基线（2027-01-02 实测，12 篇语料）
+
+| 指标 | 基线值 | 说明 |
+|---|---|---|
+| `recall@1` | 0.9474 | 38 题里 36 题首位命中 |
+| `recall@3` | 1.0 | |
+| `recall@5` | 1.0 | |
+| `MRR` | 0.9693 | |
+| `multi_hop_all_hit` | 1.0 | 14/14，多跳题要求 2–3 篇同时进 top-5 |
+| `negative_pass_rate` | 0.5 | 3/6，长期稳定值，**不是退化** |
+
+没有这组对照，就看不出自己是变好还是变坏。**新结果先看 `chunks` 是不是 12**，不等就先清库，别急着改代码。
 
 ## 指标含义
 
 | 指标 | 含义 | 怎么读 |
 |---|---|---|
-| `recall@1` | 第一个结果就是正确文档的比例 | 用户最常看到的就是第一条，这个最重要 |
-| `recall@3` | 前三个结果里含正确文档的比例 | 反映模型能看到多少正确上下文 |
-| `recall@5` | 前五个结果里含正确文档的比例 | 接近「最终回答能不能答对」的上限 |
-| `MRR` | 正确文档排名的倒数均值 | 排第 1 记 1 分，第 2 记 0.5 分，越接近 1 越好 |
-| `negative_pass_rate` | 对「文档里没有」的问题，top1 距离大于阈值的比例 | 越高说明越不会硬塞不相关文档 |
+| `recall@1` | 正确文档排在第一位占的比例 | 用户最常只看第一条，这个最重要 |
+| `recall@3` | 前三个里含正确文档的比例 | 反映模型能看到多少正确上下文 |
+| `recall@5` | 前五个里含正确文档的比例 | 接近「最终回答能不能答对」的上限 |
+| `MRR` | 正确文档排名倒数的均值 | 排第 1 记 1 分、第 2 记 0.5 分，越接近 1 越好 |
+| `multi_hop_all_hit` | 多跳题的必需文档**全部**进 top-k 的比例 | 复合问题最容易在这里掉，掉了一定去看明细 |
+| `negative_pass_rate` | 文档里没有答案的问题，top-1 距离大于阈值的比例 | 越高说明越不硬塞不相关文档 |
+
+题型由 `questions.json` 的字段决定：`expected_doc` 是单文档题，`expected_docs` 是多跳题，两者都为空是负样本。脚本按 `expected` 列表长度分类，**长度 ≥ 2 才算多跳**，所以带一篇 `expected_docs` 的题会被算进单文档题（这正是 38 而不是 37 的原因）。
 
 ## 常见问题
 
-**登录失败**：脚本默认用 `admin@example.com` / `Admin123!`，如不同则改环境变量：
+**指标突然变差，先别改代码**，按顺序查三件事：
+
+1. `chunks` 是不是 12（库里有没有大文档 / 重复文件）
+2. 有没有同名文件传了两遍：
 
 ```
-docker compose -f docker-compose.dev.yml exec -e EVAL_USER_EMAIL=you@example.com \
-  -e EVAL_USER_PASSWORD='YourPass' app python /app/eval_kit/upload_corpus.py
+docker exec -it ai_agent_app_db psql -U postgres -d ai_agent_app -P pager=off \
+  -c "select filename, count(*) from chat_files group by filename having count(*) > 1;"
 ```
 
-**`user not found`**：`questions.json` 里的 `user_email` 与你实际登录的账号不一致。
+3. 跑评测的是不是本次起的那个容器（旧容器会复用旧代码）
 
-**分块数少于 12**：某几篇没入库，重跑上传脚本（会重复上传，产生同名记录，可先在 `/rag` 页面删掉旧的）。
+同名重复文件是最隐蔽的一种：两份几乎相同的向量互相占坑，单文档题常常看不出来，**多跳题会先掉**（它要求 2–3 篇同时挤进 top-5）。删掉重复行即可，分块会随文件级联删除：
 
-**recall 很低（< 0.6）**：先看失败明细里 top1 是哪个文档，判断是「语料表述太像导致混淆」还是「问题措辞与文档差距太大」。前者可以补充文档里的同义表述，后者可以把问题写得更贴近真实用户口吻。
+```
+docker exec -it ai_agent_app_db psql -U postgres -d ai_agent_app -P pager=off \
+  -c "delete from chat_files where id = '<重复行的 id>';"
+```
+
+**登录失败**：脚本默认用 `admin@example.com` / `Admin123!`。本机 `make seed` 遇到账号已存在会直接跳过、不重设密码，所以默认证常常不对，用环境变量显式传：
+
+```
+docker compose -f docker-compose.dev.yml exec -T \
+  -e EVAL_USER_EMAIL=you@example.com -e EVAL_USER_PASSWORD='YourPass' \
+  app python -m app.eval_kit.upload_corpus
+```
+
+**`user not found`**：`questions.json` 里的 `user_email` 与登录账号不一致。
+
+**分块数少于 12**：某几篇没入库。重跑上传脚本前先把 `/rag` 页面里的旧文件删掉，否则会留下同名记录（也就是上面说的互相占坑）。
+
+**recall 很低（< 0.6）**：先看失败明细里 top-1 是哪个文档，判断是「语料表述太像导致混淆」还是「问题措辞与文档差距太大」。前者给文档补同义表述，后者把问题写得更贴近真实用户口吻。

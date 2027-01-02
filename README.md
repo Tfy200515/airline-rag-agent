@@ -1864,3 +1864,53 @@ if has_uncited_concrete_facts(output) and not looks_like_refusal(output):
 
 **这条只能在真机验**：`langgraph_assistant` 依赖 langchain_core，云主机没有，那段条件
 在本机跑不了单测。能测的只有 `meta["tool_only_evidence"]` 这个字段本身。
+
+### 16.32 压测第一次真跑：三处静默失效，和一张四档实测表（`ea277c0`）
+
+`loadtest_ws` 写好之后一直没真跑过（`--dry-run` 也没）。第一次加压，先塌的不是性能，
+是**脚本自己的三处失效**——三处都不抛异常，只让"看起来做了"和"其实做了"分不开。
+
+| # | 形态 | 表面现象 | 根因 | 修法 |
+| --- | --- | --- | --- | --- |
+| 1 | 取错层 | `conversation_created` 拿不到 id | 后端每帧都是 `{"type":…,"data":{…}}`，脚本按顶层取 | 从 `data` 取；`error` 帧同理，否则失败原因永远退化成 `"error frame"` |
+| 2 | 没 id 就没得删 | `--cleanup` 是 `if False` | 第 1 条的后果，被 `if cfg.cleanup and conversation_id` 静默吃掉 | 本轮建过的 id 全部记进 `created_ids`，逐条删 |
+| 3 | 有 id 但没鉴权 | DELETE 发出去了，库里一条没少 | `login()` 只返回 token，从不挂到 client 上 → 401；而 **httpx 对 4xx 不抛异常** | 登录后设 `Authorization`；删除后检查 `status_code`（204/200/404 才算干净） |
+
+三处是**一条链**：拿不到 id → 没得删 → 有了 id 却没带 token。判据不能看日志，只能看库：
+
+| 场景 | 会话总数 |
+| --- | --- |
+| 2 用户 × 2 轮，带 `--cleanup`（修复前） | 87 → 89（建了 2 条，删了 0 条） |
+| 同上（修复后） | 89 → 89 |
+| 修完再跑 2 用户 × 1 轮，查 `created_at > now() - 3min` | `0` |
+
+顺带清掉 19 条历史遗留：判据用**假行程航班号**（`ZH9055` / `GS8471` / `HO1914` /
+`HO1986` / `MF8680`），不用时间窗口——时间窗口会误伤同一时段的真实会话。
+
+四档实测（本机 WSL，`FLIGHT_DATA_PROVIDER=off`，全部 `concurrency=1` 的评测之外单独跑）：
+
+| 并发 | 轮数 | 异常 | 首字 P50 | 首字 P95 | 异常性质 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1 | 0 | 3.84s | 3.84s | — |
+| 2 | 1 | 0 | 3.64s | 7.20s | — |
+| 5 | 10 | 0 | 4.07s | 8.26s | — |
+| 10 | 20 | 1 | 4.10s | 9.34s | 模型端流挂起 |
+
+两个结论，都是"读数字读出来的"，不是猜的：
+
+1. **连接池不是瓶颈。** `DB_POOL_SIZE=5` 看起来和 5 并发正好对上，但 5 → 10 并发时
+   P95 从 8.26 只涨到 9.34，没有非线性劣化；真撞上池子会是排队式的跳升。
+   瓶颈在**模型侧串行**：首字延迟就是模型首 token 的时间。
+2. **10 并发开始出现 1/20 的流挂起**，错误帧原文：
+
+   ```
+   No streaming chunk received for 120.0s (model=…, chunks_received=0).
+   The connection may be alive at the TCP layer but is not producing content.
+   ```
+
+   TCP 活着但不产出。触发者是 `langchain-openai` 的 `stream_chunk_timeout` **默认 120s**，
+   而 `ChatOpenAI(timeout=180.0)`——所以"卡住"要等两分钟才变成一条明确错误。
+
+待定（没做，不是遗漏）：是否把 `stream_chunk_timeout` 显式设成 60 秒。改了会让卡住在
+一分钟内报错，体验更好；但这是行为变更，要有意为之。同样待定的还有"压测打本机 WSL 还是
+先上 VPS"——本机规格没记进文档，所以这几张表只能**自比**，不能横向对比别的机器。

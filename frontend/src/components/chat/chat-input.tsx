@@ -214,10 +214,14 @@ export function ChatInput({
 
   const handleFileSelect = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = e.target.files;
-      if (!files || files.length === 0) return;
+      // Snapshot first, clear second. `e.target.files` is a live FileList:
+      // resetting `value` empties it, so clearing before Array.from() left the
+      // picker with nothing to upload and it failed silently, while the same
+      // files sent by drag-and-drop worked.
+      const files = Array.from(e.target.files ?? []);
       e.target.value = "";
-      await uploadFiles(Array.from(files));
+      if (files.length === 0) return;
+      await uploadFiles(files);
     },
     [uploadFiles],
   );

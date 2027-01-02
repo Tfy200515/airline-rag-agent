@@ -79,9 +79,7 @@ class FakeFlightProvider(FlightProvider):
             self._cache = records
         return self._cache
 
-    async def get_status(
-        self, flight_number: str, date: str | None = None
-    ) -> FlightStatus | None:
+    async def get_status(self, flight_number: str, date: str | None = None) -> FlightStatus | None:
         number = normalize_flight_number(flight_number)
         record = self._load().get(number)
         if record is None:

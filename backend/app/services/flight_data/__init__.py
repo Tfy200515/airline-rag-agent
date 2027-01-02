@@ -47,9 +47,7 @@ def get_flight_provider() -> FlightProvider | None:
 
     factory = _PROVIDERS.get(name)
     if factory is None:
-        logger.warning(
-            "FLIGHT_DATA_PROVIDER=%s is not implemented; flight lookup stays off", name
-        )
+        logger.warning("FLIGHT_DATA_PROVIDER=%s is not implemented; flight lookup stays off", name)
         return None
     if factory is FakeFlightProvider:
         # 生成的数据（gen_itineraries 的产物）通过这个路径叠加；文件不存在就跳过，

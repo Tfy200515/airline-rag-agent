@@ -848,11 +848,7 @@ def _drop_json_blobs(text: str) -> tuple[str, int]:
                 j += 1
             if j < n:
                 blob = text[i : j + 1]
-                if (
-                    '"arguments"' in blob
-                    or '"parameters"' in blob
-                    or '"tool_call_id"' in blob
-                ):
+                if '"arguments"' in blob or '"parameters"' in blob or '"tool_call_id"' in blob:
                     removed += 1
                     i = j + 1
                     continue
@@ -882,9 +878,7 @@ def strip_tool_markup(output: str) -> tuple[str, int]:
     removed += n
     text, n = _drop_json_blobs(text)
     removed += n
-    kept_lines = [
-        line for line in text.splitlines() if not _JSON_LINE_RE.match(line)
-    ]
+    kept_lines = [line for line in text.splitlines() if not _JSON_LINE_RE.match(line)]
     if len(kept_lines) != len(text.splitlines()):
         removed += len(text.splitlines()) - len(kept_lines)
     text = "\n".join(kept_lines)
@@ -1138,8 +1132,7 @@ def guard_answer(
         "stripped_tool_markup": _markup_removed,
         # 只有工具片段、没有文档片段：这一轮的数字来自工具，不是编造。
         # 编号按设计永远不出现（16.28），所以不能按"无引用事实"拒答。
-        "tool_only_evidence": bool(chunks)
-        and not any(not c.get("synthetic") for c in chunks),
+        "tool_only_evidence": bool(chunks) and not any(not c.get("synthetic") for c in chunks),
         # 编号 -> 文件名 + 片段正文：前端据此把 [n] 渲染成可点，
         # 查不到映射就保持纯文本，不允许前端自己推算编号对应的文档。
         "citations": [
@@ -1325,5 +1318,6 @@ def max_sentence_overlap(text: str, chunks: list[dict[str, Any]]) -> float:
             if score > best:
                 best = score
     return best
+
 
 # ruff-clean-1

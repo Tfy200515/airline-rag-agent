@@ -201,8 +201,8 @@ async def main() -> int:
     args = parser.parse_args()
 
     args.email = args.email or os.getenv("LOADTEST_EMAIL") or os.getenv("EVAL_USER_EMAIL")
-    args.password = args.password or os.getenv("LOADTEST_PASSWORD") or os.getenv(
-        "EVAL_USER_PASSWORD"
+    args.password = (
+        args.password or os.getenv("LOADTEST_PASSWORD") or os.getenv("EVAL_USER_PASSWORD")
     )
     if not args.email or not args.password:
         print("[FAIL] 需要账号：--email/--password 或 LOADTEST_EMAIL/LOADTEST_PASSWORD")

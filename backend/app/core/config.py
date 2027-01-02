@@ -160,9 +160,7 @@ class Settings(BaseSettings):
     FLIGHT_DATA_PROVIDER: str = "off"
     # 生成数据（eval_kit/gen_itineraries.py 的产物）叠加到手写 fixture 之上；
     # 手写场景优先。文件不存在时自动跳过。
-    FLIGHT_DATA_EXTRA_FIXTURE: str = (
-        "app/services/flight_data/fixtures/flights_generated.json"
-    )
+    FLIGHT_DATA_EXTRA_FIXTURE: str = "app/services/flight_data/fixtures/flights_generated.json"
 
     # Off by default: without LANGCHAIN_API_KEY this would spam 401s on every run.
     # Turn it on explicitly (LANGCHAIN_TRACING_V2=true) when you have a key.

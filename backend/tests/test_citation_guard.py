@@ -855,7 +855,9 @@ def test_simulated_disclosure_is_prepended_once():
 
 # --- 16.27 工具调用残留 -------------------------------------------------------
 
-TOOL_MARKUP = '<tool_call>{"name": "get_flight_status", "arguments": {"flight_number": "MU5121"}}</tool_call>'
+TOOL_MARKUP = (
+    '<tool_call>{"name": "get_flight_status", "arguments": {"flight_number": "MU5121"}}</tool_call>'
+)
 
 
 def test_tool_call_markup_is_removed():
@@ -900,6 +902,7 @@ def test_plain_answer_is_untouched():
 
 # --- 16.28 工具值不进出口引用列表 ---------------------------------------------
 
+
 def test_flight_value_gets_no_marker():
     """工具值不是文档：答案里不该挂 [1]。"""
     text, meta = guard_answer("MU5121 计划起飞 09:30，登机口 C12。", [flight_msg()])
@@ -930,9 +933,12 @@ def test_document_index_starts_at_one_when_flight_comes_first():
 
 # --- 16.29 悬空编号 -----------------------------------------------------------
 
+
 def test_orphan_marker_is_dropped():
     """只有工具片段时，模型自己写的 [1] 指不到任何来源，要删掉。"""
-    answer = "模拟演示数据，不是真实航班状态。MU5121 计划今天 09:30 从 T2 机场的 C12 号登机口起飞。[1]"
+    answer = (
+        "模拟演示数据，不是真实航班状态。MU5121 计划今天 09:30 从 T2 机场的 C12 号登机口起飞。[1]"
+    )
     text, meta = guard_answer(answer, [flight_msg()])
     assert "[1]" not in text
     assert meta["dropped_orphan_citations"] is True
@@ -969,6 +975,7 @@ def test_plain_text_without_any_marker_is_untouched():
 
 
 # --- 16.31 只有工具证据时的出口检查 ------------------------------------------
+
 
 def test_tool_only_evidence_flag():
     """只有航班片段：标记为 True，出口的"无引用事实"检查应跳过。"""

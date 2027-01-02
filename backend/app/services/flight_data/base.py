@@ -60,9 +60,7 @@ class FlightProvider:
     #: True for fixture-driven data. The UI/prompt must not present it as real.
     simulated = True
 
-    async def get_status(
-        self, flight_number: str, date: str | None = None
-    ) -> FlightStatus | None:
+    async def get_status(self, flight_number: str, date: str | None = None) -> FlightStatus | None:
         """Return the status, or ``None`` when the flight is not covered.
 
         Returning ``None`` is a normal answer, not an error: for an uncovered

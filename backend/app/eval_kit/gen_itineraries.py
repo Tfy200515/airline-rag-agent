@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """按日期生成一批"像真的"航班与旅客行程，供演示与压测使用。
 
 为什么自己写而不是找现成服务：没有服务按日期生成中国境内的航班行程。
@@ -362,9 +361,9 @@ def main() -> None:
     print(f"      航班 {len(flights)} 条，覆盖起飞小时 {hours}")
     print(f"      状态分布 {statuses}")
     print(
-        "      实测对照  取消 %.2f%%（基线 3.02%%）  延误>=15min %.2f%%（基线 17.61%%）"
-        "  延误>=60min %.2f%%（基线 6.17%%）"
-        % (stats["cancel_rate"], stats["delay_rate"], stats["long_delay_rate"])
+        f"      实测对照  取消 {stats['cancel_rate']:.2f}%（基线 3.02%）"
+        f"  延误>=15min {stats['delay_rate']:.2f}%（基线 17.61%）"
+        f"  延误>=60min {stats['long_delay_rate']:.2f}%（基线 6.17%）"
     )
     print(f"      旅客行程 {len(itineraries)} 条（每条带 3 个问题）")
     print("")

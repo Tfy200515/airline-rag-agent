@@ -30,9 +30,9 @@ _PROVIDERS: dict[str, type[FlightProvider]] = {
 }
 
 __all__ = [
+    "FakeFlightProvider",
     "FlightProvider",
     "FlightStatus",
-    "FakeFlightProvider",
     "get_flight_provider",
     "normalize_flight_number",
 ]

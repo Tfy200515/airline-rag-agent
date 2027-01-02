@@ -1241,11 +1241,14 @@ def guard_answer(
 
     # 模拟数据必须被说出来，而且不能靠提示词：这一轮已经是"提示词要求了、模型没照做"
     # 的第二个样例。声明放在最前面——用户读到的第一句就该知道这班不是真的。
-    if meta.get("simulated_flight") and not looks_like_refusal(corrected):
-        if not _DISCLOSURE_RE.search(corrected):
-            corrected = SIMULATED_DISCLOSURE + "\n\n" + corrected
-            meta["disclosure_added"] = True
-            logger.warning("citation_guard: simulated flight data, disclosure prepended")
+    if (
+        meta.get("simulated_flight")
+        and not looks_like_refusal(corrected)
+        and not _DISCLOSURE_RE.search(corrected)
+    ):
+        corrected = SIMULATED_DISCLOSURE + "\n\n" + corrected
+        meta["disclosure_added"] = True
+        logger.warning("citation_guard: simulated flight data, disclosure prepended")
 
     # 一条可指的来源都没有时，正文里的 [n] 和 "[n] ..." 脚注行都指不到东西：
     # 前端渲染不出引文，读者看到的就是一个悬空编号挂一行抄来的英文。
@@ -1322,3 +1325,5 @@ def max_sentence_overlap(text: str, chunks: list[dict[str, Any]]) -> float:
             if score > best:
                 best = score
     return best
+
+# ruff-clean-1

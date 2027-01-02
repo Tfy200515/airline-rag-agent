@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """WebSocket 并发压测：测的是"真实用户链路"的首字延迟，不是接口 QPS。
 
 为什么不用 Locust：Locust 压 HTTP 很强，但裸 WebSocket 要靠插件，统计口径也

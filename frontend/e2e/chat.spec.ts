@@ -158,6 +158,9 @@ test.describe("File upload", () => {
     storageState: ".playwright/.auth/user.json",
   });
 
+  // 探针文件的名字集中在这里，上传和清理都用它，避免两处写歪对不上。
+  const PROBE_FILENAME = "e2e-picker-probe.txt";
+
   /**
    * 这条用例专门盯住一个单测抓不到的缺陷（README 16.20 / rag-v25.10）：
    * chat-input 的 handleFileSelect 曾经「先 e.target.value = "" 再 Array.from(files)」，
@@ -165,6 +168,10 @@ test.describe("File upload", () => {
    * uploadFiles 里的 length === 0 直接 return，界面全程没有任何报错。
    * jsdom 里 value = "" 不会清空 files，所以只有真浏览器能复现；把修复回退成
    * 「先清空后快照」，这条应当变红（断言的是响应码 201，不是「点了没崩」）。
+   *
+   * 另一点：这条用例跑在真库上，每跑一次就留下一个探针文件。攒到四个之后，
+   * 检索评测的 top-5 会被挤歪（README_eval.md 里记的那次 196 分块论文 + 重复
+   * airline.txt 是同一类污染），所以上传成功后必须把自己删干净，并复查列表。
    */
   test("should upload a file picked from the dialog @needs-backend", async ({ page }) => {
     await page.goto("/chat");
@@ -173,17 +180,33 @@ test.describe("File upload", () => {
     const fileInput = page.locator('input[type="file"]');
     await expect(fileInput).toHaveCount(1);
 
-    const [response] = await Promise.all([
-      page.waitForResponse(
-        (r) => r.url().includes("/api/files/upload") && r.request().method() === "POST",
-      ),
-      fileInput.setInputFiles({
-        name: "e2e-picker-probe.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("picker upload probe\n"),
-      }),
-    ]);
+    let createdId: string | undefined;
+    try {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().includes("/api/files/upload") && r.request().method() === "POST",
+        ),
+        fileInput.setInputFiles({
+          name: PROBE_FILENAME,
+          mimeType: "text/plain",
+          buffer: Buffer.from("picker upload probe\n"),
+        }),
+      ]);
 
-    expect(response.status()).toBe(201);
+      expect(response.status()).toBe(201);
+      createdId = ((await response.json()) as { id: string }).id;
+    } finally {
+      // 断言失败也要清理：否则一次红用例就在库里留一份垃圾。
+      if (createdId) {
+        const cleanup = await page.request.delete(`/api/files/${createdId}`);
+        expect(cleanup.status()).toBe(204);
+      }
+    }
+
+    // 复查：204 只说明接口答应了，列表里没它才说明真的删掉了。
+    const listResponse = await page.request.get("/api/files");
+    expect(listResponse.status()).toBe(200);
+    const remaining = (await listResponse.json()) as Array<{ filename: string }>;
+    expect(remaining.filter((f) => f.filename === PROBE_FILENAME)).toHaveLength(0);
   });
 });

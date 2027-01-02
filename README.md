@@ -1437,3 +1437,49 @@ jsdom 里 `input.value = ""` **不会**清空 `files`——那是真浏览器的
 2. **"活引用"要立刻做快照**：`FileList`、`NodeList`、DOM 集合都一样，清空/重排之后拿到的是空的或变的。
 3. **同一个 key 挂两份配置，行为由挂载顺序决定**——这类不确定性用 grep 数出现次数就能提前发现。
 4. **测不出来的地方，就换成能测出来的判据**：这条缺陷单测抓不到，但"请求有没有真的发出、返回码是多少"能抓到。
+### 16.21 测试不该污染数据：探针文件的自我清理（`rag-v25.14`）
+
+上面的 16.20 补了一条真浏览器回归：`setInputFiles` 一个 txt，断言上传接口返回 201。这条用例跑在**真实库**上，
+每跑一次就在 `chat_files` 里留一个 `e2e-picker-probe.txt`。跑四次留四个。
+
+后果不是"库里有几行垃圾"这么轻。2027-01-02 清库时量到的现场是：`214` 个分块里 `196` 块来自一篇试传的论文 PDF，
+13 个文件里 4 个是探针、2 个是同名的 `airline.txt`。检索评测因此从 `multi_hop_all_hit 1.0` 掉到 `0.9286`、
+`recall@1` 从 `0.9474` 掉到 `0.9211`——数字看着像**检索退化了**，实际检索代码一行未改。
+清掉这 13 个分块后六个数字逐字回到基线。
+
+坏就坏在：测试越勤，库越脏，而指标下降会被读成"代码坏了"。**测试的副作用和被测系统的健康度混在一起，就再也分不清了。**
+
+修法很短：上传成功后把自己删掉。
+
+```ts
+let createdId: string | undefined;
+try {
+  const [response] = await Promise.all([/* waitForResponse + setInputFiles */]);
+  expect(response.status()).toBe(201);
+  createdId = ((await response.json()) as { id: string }).id;
+} finally {
+  if (createdId) {
+    const cleanup = await page.request.delete(`/api/files/${createdId}`);
+    expect(cleanup.status()).toBe(204);
+  }
+}
+
+const listResponse = await page.request.get("/api/files");
+const remaining = (await listResponse.json()) as Array<{ filename: string }>;
+expect(remaining.filter((f) => f.filename === PROBE_FILENAME)).toHaveLength(0);
+```
+
+三个决定都不是随手写的：
+
+| 写法 | 为什么 | 不这么写会怎样 |
+| --- | --- | --- |
+| `try/finally` 而不是顺序执行 | 断言 201 失败时也要清理 | 一次红用例就留一份垃圾，越红越脏 |
+| 文件名提成 `PROBE_FILENAME` 常量 | 上传与清理用同一个来源 | 两处写歪，删除静默不中，204 也可能来自别处 |
+| 删完再查一次列表 | 204 只代表接口答应了 | 删除失败但返回 204，垃圾照留，测试仍绿 |
+
+最后一条是这一整天反复出现的东西：**别用间接信号代替事实**。同一天的 `README_eval.md` 里写着"期望 `files = 13`
+（12 篇新语料 + 原有的 `airline.txt`）"——那句话把污染写成了预期，于是脏库跑出的指标看起来完全正常。
+
+判据：跑一次 `-g "picked from the dialog"`，然后 `select count(*) from chat_files where filename = 'e2e-picker-probe.txt'`
+必须是 **0**。派生的规矩也写进了 `README_eval.md` 的常见问题：指标变差先查三件事——`chunks` 是不是 12、
+有没有同名文件传两遍、跑评测的是不是本次起的那个容器。

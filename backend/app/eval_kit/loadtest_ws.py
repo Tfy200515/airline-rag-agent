@@ -8,7 +8,10 @@
 压测帧与前端完全一致：
     客户端 → {"message": "...", "conversation_id": "..."}
     服务端 → conversation_created / user_prompt / model_request_start /
-             text_delta / complete / error
+             text_delta / final_result / message_saved / complete / error
+
+    所有帧的结构都是 ``{"type": ..., "data": {...}}``——字段在 ``data`` 里取，
+    取错层会得到 None，而 None 不会报错，只会让「每题新建一个会话、cleanup 永不执行」。
 token 走子协议 ``["access_token.<jwt>", "chat"]``，不进 URL。
 
 用法（backend 目录）：
@@ -83,11 +86,20 @@ async def run_turn(
             print(f"    <- {kind}: {preview}")
 
         if kind == "conversation_created":
-            conversation_id = str(frame.get("conversation_id") or conversation_id or "")
+            # 帧解析：所有字段都在 data 里。取顶层会拿到 None，
+            # 后果是每题新建一个会话、--cleanup 静默失效。
+            created_id = (frame.get("data") or {}).get("conversation_id")
+            conversation_id = str(created_id or conversation_id or "")
         elif kind == "text_delta" and first_token_at is None:
             first_token_at = time.perf_counter()
         elif kind == "error":
-            error = str(frame.get("message", "error frame"))
+            detail = frame.get("data") or {}
+            code = detail.get("code") or detail.get("error_code")
+            message = detail.get("message") or detail.get("detail")
+            if code and message:
+                error = f"{code}: {message}"
+            else:
+                error = str(message or detail or "error frame")
             break
         elif kind == "complete":
             break
@@ -112,9 +124,14 @@ async def run_user(
             results.append({"user": index, "kind": "login_failed", "error": str(e)})
             return
 
+        # login() 只返回 token，不会挂到 client 上；少这一行，后面的 DELETE 是匿名请求，
+        # 会被 401 拒掉，而 httpx 对 4xx 不抛异常——清理就成了静默空转。
+        client.headers["Authorization"] = f"Bearer {token}"
+
         url = f"{cfg.ws_url}/api/v1/ws/agent"
         protocols = [f"access_token.{token}", "chat"]
         conversation_id: str | None = None
+        created_ids: list[str] = []
 
         try:
             async with websockets.connect(url, subprotocols=protocols, open_timeout=30) as ws:
@@ -126,6 +143,8 @@ async def run_user(
                     created = turn.get("conversation_id")
                     if isinstance(created, str) and created:
                         conversation_id = created
+                        if created not in created_ids:
+                            created_ids.append(created)
                     results.append(
                         {
                             "user": index,
@@ -134,6 +153,9 @@ async def run_user(
                             "ttft": turn["ttft"],
                             "total": turn["total"],
                             "error": turn["error"],
+                            # 会话 id 必须落进结果里：dry-run 靠它自检"帧解析对不对"，
+                            # 否则自检读一个不存在的 key，永远报 FAIL。
+                            "conversation_id": turn.get("conversation_id"),
                             "frames": turn["frames"] if cfg.dry_run else None,
                         }
                     )
@@ -141,13 +163,23 @@ async def run_user(
             results.append({"user": index, "kind": "ws_failed", "error": str(e)})
             return
 
-        if cfg.cleanup and conversation_id:
-            # 压测产生的会话必须自己删掉；否则库里堆一批 load-xxx 会话，
-            # 和数据污染是同一类问题。
-            try:
-                await client.delete(f"/api/v1/conversations/{conversation_id}")
-            except Exception as e:
-                results.append({"user": index, "kind": "cleanup_failed", "error": str(e)})
+        # 压测产生的会话必须自己删掉；否则库里堆一批 load-xxx 会话，
+        # 和数据污染是同一类问题。删的是本轮真实建过的每一个，不是"最后那个"。
+        if cfg.cleanup and created_ids:
+            for cid in created_ids:
+                try:
+                    response = await client.delete(f"/api/v1/conversations/{cid}")
+                    # 204 才算删掉；404 说明本来就没建成功，也算干净。
+                    if response.status_code not in (200, 204, 404):
+                        results.append(
+                            {
+                                "user": index,
+                                "kind": "cleanup_failed",
+                                "error": f"HTTP {response.status_code}: {response.text[:120]}",
+                            }
+                        )
+                except Exception as e:
+                    results.append({"user": index, "kind": "cleanup_failed", "error": str(e)})
 
 
 def report(results: list[dict], users: int, rounds: int) -> int:
@@ -234,8 +266,21 @@ async def main() -> int:
 
     code = report(results, args.users, args.rounds)
     if args.dry_run:
+        captured = [
+            r.get("conversation_id")
+            for r in results
+            if r["kind"] == "turn" and r.get("conversation_id")
+        ]
         print("")
-        print("  dry-run 通过：说明登录、子协议与提问帧都对得上。")
+        if captured:
+            print(f"  dry-run 通过：登录、子协议、提问帧都对得上，会话 id = {captured[0]}。")
+        else:
+            # 帧能对上但 id 取不到，说明脚本与后端协议已经开始分叉：
+            # 此时 --cleanup 会是空转，库里会堆会话。
+            print("  [FAIL] 帧序列对得上，但没从 conversation_created 里取到会话 id——")
+            print('         检查帧结构是不是 {"type": ..., "data": {...}}，')
+            print("         取错层会让每题新建一个会话且 --cleanup 静默失效。")
+            return 3
     return code
 
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -20,6 +20,13 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  // Server-rendered HTML has no React handlers attached yet. Until hydration
+  // finishes, a click on the submit button would fall through to the browser's
+  // native form submission (the form has no action, so it is a GET) — the page
+  // reloads to /login with the credentials in the query string. Keep the button
+  // disabled on the server and the first client render, then enable it.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const [emailTouched, setEmailTouched] = useState(false);
 
   const emailValid = !email || EMAIL_RE.test(email);
@@ -119,7 +126,7 @@ export function LoginForm() {
 
         <Button
           type="submit"
-          disabled={isLoading}
+          disabled={!mounted || isLoading}
           className="bg-foreground text-background hover:bg-foreground/90 h-12 w-full rounded-full text-base font-medium"
         >
           {isLoading ? (

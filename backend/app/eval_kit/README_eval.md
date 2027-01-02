@@ -177,3 +177,29 @@ docker compose -f docker-compose.dev.yml restart app
 
 另一个反面例子：语料备注里曾写「以航班动态查询为准」，本意是免责声明，结果被模型当成
 可抄的结论，答成「未在文档中提供，请以航班动态为准」。**免责声明也不能写成结论句。**
+
+## 答案层基线（2027-01-02，20 题，`FLIGHT_DATA_PROVIDER=off`）
+
+| 指标 | 基线值 | 读法 |
+| --- | --- | --- |
+| `answer_accuracy` | `1.0` | 20/20 关键事实全中 |
+| `citation_rate` | `1.0` | 每题至少一个编号 |
+| `citation_miss_ids` | `[]` | 没有「引了却指不上」的题 |
+| `negative_refused` | `通过` | 「股票代码是多少」仍走标准拒答 |
+| `tool_trigger_rate` | `0.15` | 20 题里只有 3 题（Q1 / Q3 / Q14）模型自己调了检索 |
+
+两个会让读数变味的地方，比数字本身重要：
+
+**一、必须 `off`。** 开着 `fake` 跑同一套题会得到 `citation_rate 0.95`、
+`citation_miss_ids [2]`：Q2 答的是「09:10」（工具返回 `09:30` 减 20 分钟），而工具值按设计
+不挂编号（挂上就是悬空编号）。这不是回归，是数据源混进了本该由文档支撑的答案。
+
+**二、`no_retrieval_ids` 17/20 是常态，不是异常。** 模型很少主动调 `search_documents`，
+这 17 题的答案由出口的「代检索兜底」补齐，`backfilled_ids` 与它逐条对应，
+`unexpected_no_retrieval_ids` 为空。也就是说：**答案质量目前主要由兜底检索保证，
+不是由模型的检索决策保证**。这一句要和数字一起记，否则只看 `citation_rate 1.0`
+会以为「模型很会检索」。
+
+判据：重跑时 **`unexpected_no_retrieval_ids` 非空**才说明兜底没接住，那才要查；
+`no_retrieval_ids` 变多本身不是退化信号。同理，`citation_miss_ids` 非空时先问一句
+「这道题是不是工具答的」——工具值的答案按设计没有编号，把它记成引用缺失会把两种来源混成一个率。

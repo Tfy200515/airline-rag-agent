@@ -115,3 +115,5 @@ node_modules/
 out/
 
 *.bak_citemap
+
+*.bak
